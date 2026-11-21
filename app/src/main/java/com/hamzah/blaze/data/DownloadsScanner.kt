@@ -1,0 +1,90 @@
+package com.hamzah.blaze.data
+
+import android.content.Context
+import com.hamzah.blaze.util.Platform
+import com.hamzah.blaze.util.Storage
+import com.hamzah.blaze.util.ThumbnailStore
+import org.json.JSONObject
+import java.io.File
+
+object DownloadsScanner {
+    private val videoExtensions = setOf("mp4", "mkv", "webm", "3gp", "mov", "m4v")
+    private val audioExtensions = setOf("m4a", "mp3", "aac", "opus", "ogg", "wav", "flac")
+    private val mediaExtensions = videoExtensions + audioExtensions
+
+    fun scan(context: Context): List<DownloadedMedia> {
+        val root = Storage.root()
+        val items = mutableListOf<DownloadedMedia>()
+        val directEnabled = SnaptubeImporter.isDirectLibraryEnabled(context)
+        if (root.isDirectory) {
+        for (platform in Platform.entries) {
+            if (platform == Platform.SNAPTUBE && !directEnabled) continue
+            val platformDir = File(root, platform.folder)
+            if (!platformDir.isDirectory) continue
+            val folders = platformDir.listFiles()
+                ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                .orEmpty()
+
+            for (folder in folders) {
+                val files = folder.listFiles()
+                    ?.filter { it.isFile && !it.name.startsWith(".") }
+                    .orEmpty()
+                val main = files.firstOrNull { it.name == "video.mp4" }
+                    ?: files.firstOrNull { it.name == "audio.m4a" }
+                    ?: files.filter { it.extension.lowercase() in mediaExtensions }
+                        .maxByOrNull { it.length() }
+                    ?: continue
+
+                val extension = main.extension.lowercase()
+                val mediaType = if (extension in videoExtensions) MediaType.VIDEO else MediaType.AUDIO
+                val captions = files.firstOrNull {
+                    it.name.equals("captions.srt", ignoreCase = true) ||
+                        it.name.equals("captions.vtt", ignoreCase = true)
+                }
+                val lastModified = main.lastModified()
+                val metadata = readMetadata(folder)
+                val thumbnail = metadata?.optString("thumbnail")?.takeIf { it.isNotBlank() }
+
+                items += DownloadedMedia(
+                    folder = folder,
+                    platform = platform,
+                    title = folder.name,
+                    mainFile = main,
+                    captionsFile = captions,
+                    mediaType = mediaType,
+                    size = main.length(),
+                    lastModified = lastModified,
+                    thumbnailUrl = thumbnail,
+                    thumbnailFile = ThumbnailStore.find(folder),
+                    sourceUrl = metadata?.optString("url")?.takeIf { it.isNotBlank() },
+                    progress = metadata?.toProgress()
+                )
+            }
+        }
+        }
+
+        if (directEnabled) {
+            val direct = SnaptubeImporter.directItems(context)
+            if (direct.isNotEmpty()) {
+                val directTitles = direct.map { it.title.trim().lowercase() }.toSet()
+                val directContent = direct.map { it.mediaType to it.size }.toSet()
+                items.removeAll { item ->
+                    item.platform == Platform.SNAPTUBE &&
+                        !item.directSource &&
+                        (
+                            item.title.trim().lowercase() in directTitles ||
+                                (item.mediaType to item.size) in directContent
+                            )
+                }
+            }
+            items += direct
+        }
+        return items.sortedByDescending { it.lastModified }
+    }
+
+    private fun readMetadata(folder: File): JSONObject? {
+        val file = File(folder, "metadata.json")
+        if (!file.isFile) return null
+        return runCatching { JSONObject(file.readText()) }.getOrNull()
+    }
+}

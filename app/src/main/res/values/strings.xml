@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blaze</string>
+    <string name="share_label">Blaze</string>
+    <string name="channel_downloads">Downloads</string>
+    <string name="channel_downloads_description">Background download progress</string>
+    <string name="channel_complete">Finished downloads</string>
+    <string name="channel_complete_description">Download results and warnings</string>
+</resources>

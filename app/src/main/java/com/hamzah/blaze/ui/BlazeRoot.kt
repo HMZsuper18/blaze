@@ -1,0 +1,1868 @@
+package com.hamzah.blaze.ui
+
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import coil3.compose.AsyncImage
+import com.hamzah.blaze.PlayerActivity
+import com.hamzah.blaze.ShareActivity
+import com.hamzah.blaze.R
+import com.hamzah.blaze.data.DownloadRecord
+import com.hamzah.blaze.data.CollectionKind
+import com.hamzah.blaze.data.CollectionsStore
+import com.hamzah.blaze.data.DownloadedMedia
+import com.hamzah.blaze.data.MediaCollection
+import com.hamzah.blaze.data.DownloadsScanner
+import com.hamzah.blaze.data.DownloadStatus
+import com.hamzah.blaze.data.Downloads
+import com.hamzah.blaze.data.MediaType
+import com.hamzah.blaze.data.SnaptubeImporter
+import com.hamzah.blaze.download.DownloadScheduler
+import com.hamzah.blaze.download.Notifications
+import com.hamzah.blaze.download.SnaptubeScheduler
+import com.hamzah.blaze.engine.YtDlpEngine
+import com.hamzah.blaze.util.CriticalPermissions
+import com.hamzah.blaze.util.AudioWaveform
+import com.hamzah.blaze.util.FileActions
+import com.hamzah.blaze.util.Formatters
+import com.hamzah.blaze.util.Storage
+import com.hamzah.blaze.util.ThumbnailStore
+import com.hamzah.blaze.util.UrlExtractor
+import com.hamzah.blaze.util.rememberTrimmedImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private val activeStatuses = setOf(
+    DownloadStatus.QUEUED,
+    DownloadStatus.PROBING,
+    DownloadStatus.DOWNLOADING
+)
+
+private enum class BlazeTab(val label: String) {
+    Downloads("Downloads"),
+    Collections("Collections")
+}
+
+private val PillTabs = listOf(BlazeTab.Downloads, BlazeTab.Collections)
+
+private val MediaSlotWidth = 114.dp
+
+private fun sortedCollections(items: List<MediaCollection>): List<MediaCollection> {
+    return items.sortedWith(
+        compareBy<MediaCollection>(
+            {
+                when (it.kind) {
+                    CollectionKind.UNCOMPLETED -> 0
+                    CollectionKind.SNAPTUBE -> 1
+                    CollectionKind.VIDEOS -> 2
+                    CollectionKind.MUSIC -> 3
+                    CollectionKind.CUSTOM -> 4
+                }
+            },
+            { it.name.lowercase() }
+        )
+    )
+}
+private data class UiData(
+    val records: List<DownloadRecord>,
+    val downloaded: List<DownloadedMedia>,
+    val stats: SnaptubeImporter.Stats,
+    val collections: List<MediaCollection>,
+    val assignments: Map<String, String>,
+    val snaptubeRunning: Boolean,
+    val snaptubeDismissed: Boolean
+)
+
+private fun loadUiData(context: android.content.Context): UiData {
+    val records = Downloads.listAll()
+    val files = DownloadsScanner.scan(context)
+    val stats = SnaptubeImporter.stats(context)
+    val snaptubeVisible = SnaptubeImporter.isDirectLibraryEnabled(context)
+    val seededCollections = CollectionsStore.seed(
+        context,
+        snaptubeVisible && (
+            files.any { it.platform == com.hamzah.blaze.util.Platform.SNAPTUBE } ||
+                stats.available
+            )
+    )
+    val collections = sortedCollections(
+        if (snaptubeVisible) {
+            seededCollections
+        } else {
+            seededCollections.filterNot { it.kind == CollectionKind.SNAPTUBE }
+        }
+    )
+    return UiData(
+        records = records,
+        downloaded = mergeThumbnails(records, files),
+        stats = stats,
+        collections = collections,
+        assignments = CollectionsStore.assignments(context),
+        snaptubeRunning = SnaptubeImporter.isRunning(context),
+        snaptubeDismissed = SnaptubeImporter.isDismissed(context)
+    )
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BlazeRoot() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    var tab by rememberSaveable { mutableStateOf(BlazeTab.Downloads) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var collections by remember { mutableStateOf<List<MediaCollection>>(emptyList()) }
+    var assignments by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var selectedCollectionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedFolders by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var moveTargets by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showMoveDialog by remember { mutableStateOf(false) }
+    var showNewCollectionForMove by remember { mutableStateOf(false) }
+    var showAddLinkDialog by remember { mutableStateOf(false) }
+
+    fun clearSelection() {
+        selectionMode = false
+        selectedFolders = emptySet()
+        moveTargets = emptySet()
+        showMoveDialog = false
+        showNewCollectionForMove = false
+    }
+    var hasStorage by remember { mutableStateOf(Storage.hasAccess(context)) }
+    var criticalReady by remember { mutableStateOf(CriticalPermissions.isReady(context)) }
+    var records by remember { mutableStateOf<List<DownloadRecord>>(emptyList()) }
+    var downloaded by remember { mutableStateOf<List<DownloadedMedia>>(emptyList()) }
+    var snaptubeStats by remember { mutableStateOf<SnaptubeImporter.Stats?>(null) }
+    var snaptubeRunning by remember { mutableStateOf(SnaptubeImporter.isRunning(context)) }
+    var snaptubeDismissed by remember { mutableStateOf(SnaptubeImporter.isDismissed(context)) }
+    var snaptubeVisible by remember { mutableStateOf(SnaptubeImporter.isDirectLibraryEnabled(context)) }
+    var confirmSnaptubeImport by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        scope.launch {
+            val data = withContext(Dispatchers.IO) { loadUiData(context) }
+            records = data.records
+            downloaded = data.downloaded
+            snaptubeStats = data.stats
+            collections = data.collections
+            assignments = data.assignments
+            snaptubeRunning = data.snaptubeRunning
+            snaptubeDismissed = data.snaptubeDismissed
+            if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
+                selectedCollectionId = null
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasStorage = Storage.hasAccess(context)
+                refresh()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(2500)
+        withContext(Dispatchers.IO) {
+            SnaptubeImporter.backfillThumbnails(context)
+            ThumbnailStore.migrateLegacy(Storage.root())
+            val records = Downloads.listAll()
+            val items = DownloadsScanner.scan(context)
+            val thumbnails = records.mapNotNull { record ->
+                val folder = record.folderPath ?: return@mapNotNull null
+                val url = record.thumbnail ?: return@mapNotNull null
+                folder to url
+            }.toMap()
+            items.forEach { item ->
+                if (item.thumbnailFile == null) {
+                    val url = item.thumbnailUrl ?: thumbnails[item.folder.absolutePath]
+                    ThumbnailStore.ensure(item.folder, url, item.sourceUrl, item.mainFile)
+                }
+            }
+            items.filter { it.mediaType == MediaType.AUDIO }.forEach { item ->
+                runCatching { AudioWaveform.get(item.mainFile) }
+            }
+        }
+        refresh()
+    }
+
+    LaunchedEffect(Unit) {
+        delay(6_000)
+        withContext(Dispatchers.IO) { YtDlpEngine.autoUpdateIfDue(context) }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var tick = 0
+            while (true) {
+                val refreshAll = tick % 4 == 0
+                if (refreshAll) {
+                    val data = withContext(Dispatchers.IO) { loadUiData(context) }
+                    records = data.records
+                    downloaded = data.downloaded
+                    snaptubeStats = data.stats
+                    collections = data.collections
+                    assignments = data.assignments
+                    snaptubeRunning = data.snaptubeRunning
+                    snaptubeDismissed = data.snaptubeDismissed
+                    if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
+                        selectedCollectionId = null
+                    }
+                } else {
+                    records = withContext(Dispatchers.IO) { Downloads.listAll() }
+                }
+                tick++
+                delay(1000)
+            }
+        }
+    }
+
+    if (!criticalReady) {
+        PermissionsGate(onReady = { criticalReady = true })
+        return
+    }
+
+    BackHandler(enabled = selectionMode) {
+        clearSelection()
+    }
+    BackHandler(enabled = !selectionMode && selectedCollectionId != null) {
+        selectedCollectionId = null
+    }
+    BackHandler(enabled = !selectionMode && tab != BlazeTab.Downloads) {
+        tab = BlazeTab.Downloads
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+            ) {
+            when (tab) {
+                BlazeTab.Collections -> {
+                    CollectionsScreen(
+                        collections = collections,
+                        downloaded = downloaded,
+                        assignments = assignments,
+                        onChanged = { refresh() },
+                        onOpenCollection = { id ->
+                            selectedCollectionId = id
+                            tab = BlazeTab.Downloads
+                        }
+                    )
+                }
+
+                BlazeTab.Downloads -> {
+                    DownloadsScreen(
+                    records = records,
+                    downloaded = downloaded,
+                    snaptubeStats = snaptubeStats,
+                    snaptubeRunning = snaptubeRunning,
+                    snaptubeDismissed = snaptubeDismissed,
+                    collections = collections,
+                    assignments = assignments,
+                    selectedCollectionId = selectedCollectionId,
+                    hasStorage = hasStorage,
+                    onSelectCollection = { selectedCollectionId = it },
+                    selectionMode = selectionMode,
+                    selectedFolders = selectedFolders,
+                    onToggleSelected = { item ->
+                        val path = item.folder.absolutePath
+                        if (!selectionMode) {
+                            selectionMode = true
+                            selectedFolders = setOf(path)
+                        } else {
+                            selectedFolders = if (path in selectedFolders) {
+                                selectedFolders - path
+                            } else {
+                                selectedFolders + path
+                            }
+                            if (selectedFolders.isEmpty()) selectionMode = false
+                        }
+                    },
+                    onAddLink = { showAddLinkDialog = true },
+                    onRequestSnaptubeImport = { confirmSnaptubeImport = true },
+                    onDismissSnaptube = {
+                        SnaptubeImporter.dismissRecommendation(context)
+                        snaptubeDismissed = true
+                    },
+                    onCancelSnaptube = {
+                        SnaptubeScheduler.cancel(context)
+                        snaptubeRunning = false
+                    },
+                    onGrantAccess = {
+                        runCatching { context.startActivity(Storage.accessSettingsIntent(context)) }
+                            .onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "Open app settings and allow all files access",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                    },
+                    onCancel = { record ->
+                        Downloads.cancel(record.id)
+                        YtDlpEngine.cancel(record.id)
+                        runCatching {
+                            NotificationManagerCompat.from(context)
+                                .cancel(Notifications.PROGRESS_ID)
+                        }
+                        refresh()
+                    },
+                    onRetry = { record ->
+                        Downloads.retry(record.id)
+                        DownloadScheduler.enqueue(context)
+                        refresh()
+                    },
+                    onRemove = { record ->
+                        Downloads.remove(record.id)
+                        refresh()
+                    },
+                    onPlay = { record -> FileActions.play(context, record) },
+                    onOpenFolder = { record ->
+                        record.folderPath?.let { FileActions.openFolder(context, File(it)) }
+                            ?: Toast.makeText(context, "Folder not available", Toast.LENGTH_SHORT).show()
+                    },
+                    onPlayDownloaded = { item, playlist ->
+                        PlayerActivity.start(context, item, playlist)
+                    },
+                    onOpenDownloadedFolder = { item -> FileActions.openFolder(context, item.openFolder) },
+                    onDeleteDownloaded = { item ->
+                        scope.launch {
+                            val deleted = withContext(Dispatchers.IO) {
+                                if (item.directSource) {
+                                    val mainDeleted = !item.mainFile.exists() ||
+                                        runCatching { item.mainFile.delete() }.getOrDefault(false)
+                                    if (mainDeleted) {
+                                        item.captionsFile?.let { caption ->
+                                            runCatching { caption.delete() }
+                                            runCatching {
+                                                caption.parentFile
+                                                    ?.takeIf { it.listFiles().isNullOrEmpty() }
+                                                    ?.delete()
+                                            }
+                                        }
+                                        item.folder.deleteRecursively()
+                                        runCatching {
+                                            MediaScannerConnection.scanFile(
+                                                context,
+                                                arrayOf(item.mainFile.absolutePath),
+                                                null,
+                                                null
+                                            )
+                                        }
+                                    }
+                                    mainDeleted
+                                } else {
+                                    item.folder.deleteRecursively()
+                                }
+                            }
+                            if (deleted) {
+                                ThumbnailStore.delete(item.folder)
+                                Downloads.deleteByFolderPath(item.folder.absolutePath)
+                                CollectionsStore.assign(context, item.folder.absolutePath, null)
+                                refresh()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "Could not delete that item",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                )
+            }
+            }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+        ) {
+            BlazeTopBar(
+                selectionMode = selectionMode,
+                selectedCount = selectedFolders.size,
+                onClearSelection = { clearSelection() },
+                tab = tab,
+                menuOpen = menuOpen,
+                onMenuOpenChange = { menuOpen = it },
+                onOpenFolder = { FileActions.openRoot(context) },
+                onAddLink = { showAddLinkDialog = true },
+                snaptubeVisible = snaptubeVisible,
+                onToggleSnaptube = {
+                    val next = !snaptubeVisible
+                    SnaptubeImporter.setDirectLibraryEnabled(context, next)
+                    snaptubeVisible = next
+                    menuOpen = false
+                    refresh()
+                }
+            )
+        }
+
+        if (selectionMode) {
+            SelectionBottomBar(
+                count = selectedFolders.size,
+                onClear = { clearSelection() },
+                onMove = {
+                    moveTargets = selectedFolders
+                    showMoveDialog = true
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        } else {
+            FloatingNavPill(
+                selectedTab = tab,
+                onSelect = { destination ->
+                    if (tab != destination) {
+                        clearSelection()
+                        tab = destination
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+
+    if (showAddLinkDialog) {
+        AddLinkDialog(
+            onDismiss = { showAddLinkDialog = false },
+            onContinue = { url ->
+                showAddLinkDialog = false
+                val intent = Intent(context, ShareActivity::class.java).apply {
+                    putExtra(Intent.EXTRA_TEXT, url)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        )
+    }
+
+    val importStats = snaptubeStats
+    if (confirmSnaptubeImport && importStats != null) {
+        AlertDialog(
+            onDismissRequest = { confirmSnaptubeImport = false },
+            title = { Text("Import from Snaptube?") },
+            text = {
+                Text(
+                    buildString {
+                        append("Copy ")
+                        append(importStats.pendingVideos)
+                        append(" videos")
+                        if (importStats.pendingAudio > 0) {
+                            append(", ")
+                            append(importStats.pendingAudio)
+                            append(" audio files")
+                        }
+                        if (importStats.pendingCaptions > 0) {
+                            append(", ")
+                            append(importStats.pendingCaptions)
+                            append(" caption files")
+                        }
+                        append(" (")
+                        append(Formatters.bytes(importStats.totalBytes))
+                        append(") into Blaze?\n\nThe original Snaptube files stay untouched.")
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmSnaptubeImport = false
+                        SnaptubeScheduler.enqueue(context)
+                        snaptubeRunning = true
+                    }
+                ) {
+                    Text("Copy")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSnaptubeImport = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showMoveDialog) {
+        val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+        ModalBottomSheet(
+            onDismissRequest = { showMoveDialog = false },
+            sheetState = sheetState
+        ) {
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    "Move ${moveTargets.size} item(s)",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+                Text(
+                    "No collection",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            moveTargets.forEach {
+                                CollectionsStore.assign(context, it, null)
+                            }
+                            showMoveDialog = false
+                            clearSelection()
+                            refresh()
+                        }
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                )
+                collections
+                    .filter { it.kind != CollectionKind.UNCOMPLETED }
+                    .forEach { collection ->
+                        Text(
+                            collection.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    moveTargets.forEach {
+                                        CollectionsStore.assign(context, it, collection.id)
+                                    }
+                                    showMoveDialog = false
+                                    clearSelection()
+                                    refresh()
+                                }
+                                .padding(horizontal = 24.dp, vertical = 16.dp)
+                        )
+                    }
+                Text(
+                    "New collection…",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMoveDialog = false
+                            showNewCollectionForMove = true
+                        }
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                )
+            }
+        }
+    }
+
+    if (showNewCollectionForMove) {
+        var newName by remember { mutableStateOf("") }
+        var newError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showNewCollectionForMove = false },
+            title = { Text("New collection") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = {
+                            newName = it
+                            newError = null
+                        },
+                        singleLine = true,
+                        label = { Text("Name") }
+                    )
+                    if (newError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            newError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val created = CollectionsStore.create(context, newName, collections)
+                        if (created == null) {
+                            newError = "That name is already used."
+                        } else {
+                            moveTargets.forEach {
+                                CollectionsStore.assign(context, it, created.id)
+                            }
+                            showNewCollectionForMove = false
+                            clearSelection()
+                            refresh()
+                        }
+                    }
+                ) {
+                    Text("Create and move")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewCollectionForMove = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DownloadsScreen(
+    records: List<DownloadRecord>,
+    downloaded: List<DownloadedMedia>,
+    snaptubeStats: SnaptubeImporter.Stats?,
+    snaptubeRunning: Boolean,
+    snaptubeDismissed: Boolean,
+    collections: List<MediaCollection>,
+    assignments: Map<String, String>,
+    selectedCollectionId: String?,
+    hasStorage: Boolean,
+    onSelectCollection: (String?) -> Unit,
+    selectionMode: Boolean,
+    selectedFolders: Set<String>,
+    onToggleSelected: (DownloadedMedia) -> Unit,
+    onAddLink: () -> Unit,
+    onRequestSnaptubeImport: () -> Unit,
+    onDismissSnaptube: () -> Unit,
+    onCancelSnaptube: () -> Unit,
+    onGrantAccess: () -> Unit,
+    onCancel: (DownloadRecord) -> Unit,
+    onRetry: (DownloadRecord) -> Unit,
+    onRemove: (DownloadRecord) -> Unit,
+    onPlay: (DownloadRecord) -> Unit,
+    onOpenFolder: (DownloadRecord) -> Unit,
+    onPlayDownloaded: (DownloadedMedia, List<DownloadedMedia>) -> Unit,
+    onOpenDownloadedFolder: (DownloadedMedia) -> Unit,
+    onDeleteDownloaded: (DownloadedMedia) -> Unit
+) {
+    val active = records.filter { it.status in activeStatuses }
+    val failed = records.filter {
+        it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
+    }
+    val selectedCollection = collections.firstOrNull { it.id == selectedCollectionId }
+    val visibleDownloaded = when {
+        selectedCollectionId == null -> downloaded
+        selectedCollection?.kind == CollectionKind.UNCOMPLETED -> downloaded
+            .filter { it.mediaType == MediaType.VIDEO && it.progress?.isResumable == true }
+            .sortedByDescending { it.progress?.updatedAt ?: 0L }
+        else -> downloaded.filter {
+            CollectionsStore.collectionFor(it, collections, assignments) == selectedCollectionId
+        }
+    }
+    fun playlistFor(item: DownloadedMedia): List<DownloadedMedia> {
+        return visibleDownloaded.filter { it.mediaType == item.mediaType }
+    }
+    var deleteTarget by remember { mutableStateOf<DownloadedMedia?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 72.dp, bottom = 128.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (!hasStorage) {
+            item {
+                StoragePermissionCard(onGrantAccess)
+            }
+        }
+
+        val pendingSnaptube = snaptubeStats?.takeIf {
+            it.available && (it.hasPending || snaptubeRunning)
+        }
+        if (pendingSnaptube != null && (!snaptubeDismissed || snaptubeRunning)) {
+            item {
+                SnaptubeImportCard(
+                    stats = pendingSnaptube,
+                    running = snaptubeRunning,
+                    onImport = onRequestSnaptubeImport,
+                    onDismiss = onDismissSnaptube,
+                    onCancel = onCancelSnaptube
+                )
+            }
+        }
+
+        if (collections.isNotEmpty()) {
+            item {
+                CollectionFilterRow(
+                    collections = collections,
+                    selected = selectedCollectionId,
+                    onSelect = onSelectCollection
+                )
+            }
+        }
+
+        if (active.isEmpty() && failed.isEmpty() && visibleDownloaded.isEmpty()) {
+            item {
+                if (selectedCollectionId != null) {
+                    Text(
+                        "No media in this collection.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
+                } else {
+                    EmptyState(onAddLink = onAddLink)
+                }
+            }
+        }
+
+        if (active.isNotEmpty()) {
+            item {
+                SectionHeader("Downloading")
+            }
+            items(active, key = { it.id }, contentType = { "download" }) { record ->
+                DownloadCard(
+                    record = record,
+                    onCancel = { onCancel(record) },
+                    onRetry = { onRetry(record) },
+                    onRemove = { onRemove(record) },
+                    onPlay = { onPlay(record) },
+                    onOpenFolder = { onOpenFolder(record) }
+                )
+            }
+        }
+
+        if (failed.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionHeader("Failed")
+            }
+            items(failed, key = { it.id }, contentType = { "download" }) { record ->
+                DownloadCard(
+                    record = record,
+                    onCancel = { onCancel(record) },
+                    onRetry = { onRetry(record) },
+                    onRemove = { onRemove(record) },
+                    onPlay = { onPlay(record) },
+                    onOpenFolder = { onOpenFolder(record) }
+                )
+            }
+        }
+
+        if (visibleDownloaded.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionHeader("Downloaded")
+            }
+            items(
+                visibleDownloaded,
+                key = { it.folder.absolutePath },
+                contentType = { "downloaded" }
+            ) { item ->
+                DownloadedCard(
+                    item = item,
+                    selected = item.folder.absolutePath in selectedFolders,
+                    onPlay = {
+                        if (selectionMode) {
+                            onToggleSelected(item)
+                        } else {
+                            onPlayDownloaded(item, playlistFor(item))
+                        }
+                    },
+                    onMove = { onToggleSelected(item) },
+                    onOpenFolder = { onOpenDownloadedFolder(item) },
+                    onDelete = { deleteTarget = item }
+                )
+            }
+        }
+    }
+
+    val target = deleteTarget
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(if (target.directSource) "Delete this SnapTube item?" else "Delete this video?") },
+            text = {
+                Text(
+                    if (target.directSource) {
+                        "This permanently deletes the original SnapTube file and its captions. This cannot be undone."
+                    } else {
+                        "This permanently deletes the video, audio and captions in this item. This cannot be undone."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteDownloaded(target)
+                        deleteTarget = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CollectionFilterRow(
+    collections: List<MediaCollection>,
+    selected: String?,
+    onSelect: (String?) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val chipColors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+        )
+        FilterChip(
+            selected = selected == null,
+            onClick = { onSelect(null) },
+            label = { Text("All") },
+            colors = chipColors
+        )
+        collections.forEach { collection ->
+            FilterChip(
+                selected = selected == collection.id,
+                onClick = { onSelect(collection.id) },
+                label = { Text(collection.name) },
+                colors = chipColors
+            )
+        }
+    }
+}
+
+@Composable
+private fun SnaptubeImportCard(
+    stats: SnaptubeImporter.Stats,
+    running: Boolean,
+    onImport: () -> Unit,
+    onDismiss: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        ),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_download),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Import from Snaptube",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!running) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_cancel),
+                            contentDescription = "Dismiss",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (running) {
+                    "Copying Snaptube files in the background…"
+                } else {
+                    buildString {
+                        append("Found ")
+                        append(stats.pendingVideos)
+                        append(" videos")
+                        if (stats.pendingAudio > 0) {
+                            append(", ")
+                            append(stats.pendingAudio)
+                            append(" audio")
+                        }
+                        if (stats.pendingCaptions > 0) {
+                            append(", ")
+                            append(stats.pendingCaptions)
+                            append(" captions")
+                        }
+                        append(" (")
+                        append(Formatters.bytes(stats.totalBytes))
+                        append("). Copy them into Blaze?")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            if (!running) {
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = onImport) {
+                    Text("Import")
+                }
+            } else {
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onCancel) {
+                    Text("Cancel import", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoragePermissionCard(onGrantAccess: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        ),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Storage access needed",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Blaze writes downloads to its own folder on your storage. Android needs “All files access” for that folder.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onGrantAccess) {
+                Text("Grant access")
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(onAddLink: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 90.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = CircleShape
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_download),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .padding(18.dp)
+                    .size(40.dp)
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Nothing downloaded yet",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Share a link to Blaze or add one here.\nPick video or audio, quality and captions, then download.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onAddLink) {
+            Text("Add a link")
+        }
+    }
+}
+
+@Composable
+private fun AddLinkDialog(
+    onDismiss: () -> Unit,
+    onContinue: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = remember {
+        context.getSystemService(android.content.ClipboardManager::class.java)
+    }
+    var value by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add a link") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = {
+                        value = it
+                        error = null
+                    },
+                    singleLine = false,
+                    maxLines = 4,
+                    label = { Text("YouTube, TikTok or Instagram link") },
+                    isError = error != null
+                )
+                TextButton(
+                    onClick = {
+                        clipboard?.primaryClip
+                            ?.takeIf { it.itemCount > 0 }
+                            ?.getItemAt(0)
+                            ?.text
+                            ?.toString()
+                            ?.let {
+                                value = it
+                                error = null
+                            }
+                    }
+                ) {
+                    Text("Paste from clipboard")
+                }
+                if (error != null) {
+                    Text(
+                        error!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val link = UrlExtractor.extract(value)
+                    if (link == null) {
+                        error = "That is not a supported link."
+                    } else {
+                        onContinue(link.url)
+                    }
+                }
+            ) {
+                Text("Continue")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun DownloadCard(
+    record: DownloadRecord,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+    onRemove: () -> Unit,
+    onPlay: () -> Unit,
+    onOpenFolder: () -> Unit
+) {
+    val active = record.status in activeStatuses
+    val thumbnailModel = rememberTrimmedImage(record.thumbnail)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row {
+                Box(
+                    modifier = Modifier
+                        .width(MediaSlotWidth)
+                        .height(64.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!record.thumbnail.isNullOrBlank()) {
+                        AsyncImage(
+                            model = thumbnailModel,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(MaterialTheme.shapes.medium),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_download),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        record.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        buildString {
+                            append(record.platform.label)
+                            append(" • ")
+                            append(if (record.mediaType == MediaType.VIDEO) "Video" else "Audio")
+                            if (record.mediaType == MediaType.VIDEO && record.quality != null) {
+                                append(" ")
+                                append(record.quality)
+                                append("p")
+                            }
+                            if (record.captionsWanted && record.captionLang != null) {
+                                append(" • ")
+                                append(if (record.captionLang == "ar") "Arabic SRT" else "English SRT")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        statusText(record),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = statusColor(record.status)
+                    )
+                }
+            }
+
+            if (active) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BlazeProgressBar(
+                        progress = record.progress,
+                        indeterminate = record.status != DownloadStatus.DOWNLOADING || record.progress <= 0,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_cancel),
+                        description = "Cancel download",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onCancel
+                    )
+                }
+            }
+
+            val message = when {
+                record.status == DownloadStatus.FAILED -> record.error
+                record.warning != null -> record.warning
+                else -> null
+            }
+            if (!message.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (record.status == DownloadStatus.FAILED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            val file = Notifications.fileFor(record)
+            if (record.status == DownloadStatus.COMPLETED && file != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    Formatters.bytes(file.length()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (!active) {
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (record.status == DownloadStatus.COMPLETED) {
+                        IconAction(
+                            painter = painterResource(R.drawable.ic_play),
+                            description = "Play",
+                            onClick = onPlay
+                        )
+                        IconAction(
+                            painter = painterResource(R.drawable.ic_folder),
+                            description = "Open folder",
+                            onClick = onOpenFolder
+                        )
+                    }
+                    if (record.status == DownloadStatus.FAILED || record.status == DownloadStatus.CANCELED) {
+                        IconAction(
+                            painter = painterResource(R.drawable.ic_retry),
+                            description = "Retry",
+                            onClick = onRetry
+                        )
+                    }
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_cancel),
+                        description = "Remove from list",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onRemove
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DownloadedCard(
+    item: DownloadedMedia,
+    selected: Boolean,
+    onPlay: () -> Unit,
+    onMove: () -> Unit,
+    onOpenFolder: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = onMove
+            ),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        ),
+        shape = MaterialTheme.shapes.large,
+        border = if (selected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        }
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            MediaArt(item)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        buildString {
+                            append(item.platform.label)
+                            append(" • ")
+                            append(if (item.mediaType == MediaType.VIDEO) "Video" else "Audio")
+                            append(" • ")
+                            append(Formatters.bytes(item.size))
+                            if (item.captionsFile != null) append(" • Captions")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_folder),
+                        description = "Open folder",
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        onClick = onOpenFolder,
+                        size = 32.dp
+                    )
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_delete),
+                        description = "Delete video",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onDelete,
+                        size = 32.dp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaArt(item: DownloadedMedia) {
+    val shape = MaterialTheme.shapes.medium
+    var failedModel by remember(item.folder.absolutePath) { mutableStateOf<Any?>(null) }
+    val model by produceState<Any?>(
+        initialValue = item.thumbnailFile ?: item.thumbnailUrl,
+        item.folder.absolutePath,
+        item.thumbnailFile,
+        item.thumbnailUrl,
+        failedModel
+    ) {
+        if (value == null || value === failedModel) {
+            value = withContext(Dispatchers.IO) {
+                ThumbnailStore.ensure(item.folder, null, item.sourceUrl, item.mainFile)
+            }
+        }
+    }
+    val broken = model != null && model === failedModel
+    val imageModel = rememberTrimmedImage(model)
+
+    val progress = item.progress
+    Box(
+        modifier = Modifier
+            .width(MediaSlotWidth)
+            .height(64.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center
+    ) {
+        if (model != null && !broken) {
+            AsyncImage(
+                model = imageModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                onError = { failedModel = model }
+            )
+        } else if (item.mediaType == MediaType.AUDIO) {
+            AudioBars(item, width = MediaSlotWidth, height = 64.dp)
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_play),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+
+        if (item.mediaType == MediaType.VIDEO && progress != null && progress.hasProgress) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.Black.copy(alpha = 0.45f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.fraction)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+        }
+    }
+}
+
+private fun mergeThumbnails(
+    records: List<DownloadRecord>,
+    files: List<DownloadedMedia>
+): List<DownloadedMedia> {
+    val thumbnails = records.mapNotNull { record ->
+        val folder = record.folderPath ?: return@mapNotNull null
+        val thumbnail = record.thumbnail ?: return@mapNotNull null
+        folder to thumbnail
+    }.toMap()
+    if (thumbnails.isEmpty()) return files
+    return files.map { item ->
+        if (item.thumbnailUrl == null) {
+            val fromDb = thumbnails[item.folder.absolutePath]
+            if (fromDb != null) item.copy(thumbnailUrl = fromDb) else item
+        } else {
+            item
+        }
+    }
+}
+
+@Composable
+private fun AudioBars(item: DownloadedMedia, width: Dp = 96.dp, height: Dp = 64.dp) {
+    val fallback = remember(item.mainFile.absolutePath) {
+        AudioWaveform.placeholder(item.mainFile)
+    }
+    val amplitudes by produceState(
+        initialValue = fallback,
+        item.mainFile.absolutePath,
+        item.lastModified
+    ) {
+        value = AudioWaveform.get(item.mainFile)
+    }
+    Row(
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(horizontal = 7.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        amplitudes.forEachIndexed { index, amplitude ->
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(amplitude.coerceIn(0.08f, 1f))
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .background(
+                        if (index % 4 == 0) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlazeProgressBar(
+    progress: Int,
+    indeterminate: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (indeterminate) {
+        LinearProgressIndicator(
+            modifier = modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        )
+    } else {
+        LinearProgressIndicator(
+            progress = { (progress / 100f).coerceIn(0f, 1f) },
+            modifier = modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        )
+    }
+}
+
+@Composable
+private fun IconAction(
+    painter: Painter,
+    description: String,
+    tint: Color? = null,
+    onClick: () -> Unit,
+    size: Dp = 40.dp
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(size)) {
+        Icon(
+            painter = painter,
+            contentDescription = description,
+            tint = tint ?: MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(size * 0.58f)
+        )
+    }
+}
+
+private fun statusText(record: DownloadRecord): String {
+    return when (record.status) {
+        DownloadStatus.QUEUED -> "Queued"
+        DownloadStatus.PROBING -> "Preparing video…"
+        DownloadStatus.DOWNLOADING ->
+            if (record.progress <= 0) "Preparing video…" else "Downloading… ${record.progress}%"
+        DownloadStatus.COMPLETED -> "Completed"
+        DownloadStatus.FAILED -> "Failed"
+        DownloadStatus.CANCELED -> "Canceled"
+    }
+}
+
+@Composable
+private fun statusColor(status: DownloadStatus): Color {
+    return when (status) {
+        DownloadStatus.COMPLETED -> MaterialTheme.colorScheme.tertiary
+        DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+        DownloadStatus.CANCELED -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.primary
+    }
+}
+
+@Composable
+private fun SelectionBottomBar(
+    count: Int,
+    onClear: () -> Unit,
+    onMove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BottomAppBar(
+        modifier = modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "$count selected",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onClear) {
+                Text("Clear")
+            }
+            Spacer(Modifier.width(4.dp))
+            Button(
+                onClick = onMove,
+                enabled = count > 0
+            ) {
+                Text("Move")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingNavPill(
+    selectedTab: BlazeTab,
+    onSelect: (BlazeTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PillTabs.forEach { destination ->
+                    val selected = selectedTab == destination
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onSelect(destination) }
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                            .padding(horizontal = 26.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (destination == BlazeTab.Downloads) {
+                                    R.drawable.ic_download
+                                } else {
+                                    R.drawable.ic_folder
+                                }
+                            ),
+                            contentDescription = null,
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            destination.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun BlazeTopBar(
+    selectionMode: Boolean,
+    selectedCount: Int,
+    onClearSelection: () -> Unit,
+    tab: BlazeTab,
+    menuOpen: Boolean,
+    onMenuOpenChange: (Boolean) -> Unit,
+    onOpenFolder: () -> Unit,
+    onAddLink: () -> Unit,
+    snaptubeVisible: Boolean,
+    onToggleSnaptube: () -> Unit
+) {
+    if (selectionMode) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background
+            ),
+            navigationIcon = {
+                IconButton(onClick = onClearSelection) {
+                    Icon(Icons.Default.Close, contentDescription = "Cancel selection")
+                }
+            },
+            title = {
+                Text(
+                    "$selectedCount selected",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to MaterialTheme.colorScheme.background,
+                        0.7f to MaterialTheme.colorScheme.background,
+                        1f to Color.Transparent
+                    )
+                )
+        ) {
+            if (tab == BlazeTab.Downloads) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
+                    ),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_flame),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "Blaze",
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onAddLink) {
+                            Icon(Icons.Default.Add, contentDescription = "Add link")
+                        }
+                        Box {
+                            IconButton(onClick = { onMenuOpenChange(true) }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More")
+                            }
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { onMenuOpenChange(false) }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Show SnapTube library") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = if (snaptubeVisible) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        onMenuOpenChange(false)
+                                        onToggleSnaptube()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Open Blaze folder") },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_folder),
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        onMenuOpenChange(false)
+                                        onOpenFolder()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                )
+            } else {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
+                    ),
+                    title = {
+                        Text(
+                            tab.label,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
