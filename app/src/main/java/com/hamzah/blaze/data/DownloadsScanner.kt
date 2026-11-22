@@ -10,7 +10,8 @@ import java.io.File
 object DownloadsScanner {
     private val videoExtensions = setOf("mp4", "mkv", "webm", "3gp", "mov", "m4v")
     private val audioExtensions = setOf("m4a", "mp3", "aac", "opus", "ogg", "wav", "flac")
-    private val mediaExtensions = videoExtensions + audioExtensions
+    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
+    private val mediaExtensions = videoExtensions + audioExtensions + imageExtensions
 
     fun scan(context: Context): List<DownloadedMedia> {
         val root = Storage.root()
@@ -36,7 +37,11 @@ object DownloadsScanner {
                     ?: continue
 
                 val extension = main.extension.lowercase()
-                val mediaType = if (extension in videoExtensions) MediaType.VIDEO else MediaType.AUDIO
+                val mediaType = when (extension) {
+                    in videoExtensions -> MediaType.VIDEO
+                    in audioExtensions -> MediaType.AUDIO
+                    else -> MediaType.IMAGE
+                }
                 val captions = files.firstOrNull {
                     it.name.equals("captions.srt", ignoreCase = true) ||
                         it.name.equals("captions.vtt", ignoreCase = true)
@@ -44,6 +49,8 @@ object DownloadsScanner {
                 val lastModified = main.lastModified()
                 val metadata = readMetadata(folder)
                 val thumbnail = metadata?.optString("thumbnail")?.takeIf { it.isNotBlank() }
+                val imageFiles = files.filter { it.extension.lowercase() in imageExtensions }
+                val imageCount = imageFiles.size
 
                 items += DownloadedMedia(
                     folder = folder,
@@ -52,12 +59,21 @@ object DownloadsScanner {
                     mainFile = main,
                     captionsFile = captions,
                     mediaType = mediaType,
-                    size = main.length(),
+                    size = if (mediaType == MediaType.IMAGE) {
+                        imageFiles.sumOf { it.length() }
+                    } else {
+                        main.length()
+                    },
                     lastModified = lastModified,
                     thumbnailUrl = thumbnail,
-                    thumbnailFile = ThumbnailStore.find(folder),
+                    thumbnailFile = if (mediaType == MediaType.IMAGE) {
+                        main
+                    } else {
+                        ThumbnailStore.find(folder)
+                    },
                     sourceUrl = metadata?.optString("url")?.takeIf { it.isNotBlank() },
-                    progress = metadata?.toProgress()
+                    progress = metadata?.toProgress(),
+                    imageCount = imageCount
                 )
             }
         }

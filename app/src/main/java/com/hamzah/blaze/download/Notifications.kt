@@ -268,8 +268,16 @@ object Notifications {
     }
 
     fun fileFor(record: DownloadRecord): File? {
-        val folder = record.folderPath ?: return null
-        val name = if (record.mediaType == com.hamzah.blaze.data.MediaType.VIDEO) "video.mp4" else "audio.m4a"
-        return File(folder, name).takeIf { it.exists() }
+        val folder = record.folderPath?.let(::File) ?: return null
+        val name = when (record.mediaType) {
+            com.hamzah.blaze.data.MediaType.VIDEO -> "video.mp4"
+            com.hamzah.blaze.data.MediaType.AUDIO -> "audio.m4a"
+            com.hamzah.blaze.data.MediaType.IMAGE -> null
+        }
+        if (name != null) return File(folder, name).takeIf { it.exists() }
+        val images = setOf("jpg", "jpeg", "png", "webp")
+        return folder.listFiles()
+            ?.filter { it.isFile && it.extension.lowercase() in images }
+            ?.maxByOrNull { it.length() }
     }
 }

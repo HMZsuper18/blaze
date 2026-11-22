@@ -11,6 +11,7 @@ import java.util.UUID
 enum class CollectionKind {
     SNAPTUBE,
     VIDEOS,
+    PHOTOS,
     MUSIC,
     CUSTOM,
     UNCOMPLETED
@@ -49,6 +50,10 @@ object CollectionsStore {
 
         if (current.none { it.kind == CollectionKind.VIDEOS } && "videos" !in deleted) {
             current += MediaCollection("videos", "Videos", CollectionKind.VIDEOS)
+            changed = true
+        }
+        if (current.none { it.kind == CollectionKind.PHOTOS } && "photos" !in deleted) {
+            current += MediaCollection("photos", "Photos", CollectionKind.PHOTOS)
             changed = true
         }
         if (current.none { it.kind == CollectionKind.MUSIC } && "music" !in deleted) {
@@ -90,15 +95,33 @@ object CollectionsStore {
         val assigned = assignments[item.folder.absolutePath]
         if (assigned != null && collections.any { it.id == assigned }) return assigned
         val preferred = when {
+            item.mediaType == MediaType.IMAGE -> CollectionKind.PHOTOS
             item.mediaType == MediaType.AUDIO -> CollectionKind.MUSIC
             item.platform == Platform.SNAPTUBE -> CollectionKind.SNAPTUBE
             else -> CollectionKind.VIDEOS
         }
         collections.firstOrNull { it.kind == preferred }?.let { return it.id }
         val fallbacks = when (preferred) {
-            CollectionKind.SNAPTUBE -> listOf(CollectionKind.VIDEOS, CollectionKind.MUSIC)
-            CollectionKind.MUSIC -> listOf(CollectionKind.VIDEOS, CollectionKind.SNAPTUBE)
-            CollectionKind.VIDEOS -> listOf(CollectionKind.SNAPTUBE, CollectionKind.MUSIC)
+            CollectionKind.SNAPTUBE -> listOf(
+                CollectionKind.VIDEOS,
+                CollectionKind.PHOTOS,
+                CollectionKind.MUSIC
+            )
+            CollectionKind.MUSIC -> listOf(
+                CollectionKind.VIDEOS,
+                CollectionKind.SNAPTUBE,
+                CollectionKind.PHOTOS
+            )
+            CollectionKind.VIDEOS -> listOf(
+                CollectionKind.SNAPTUBE,
+                CollectionKind.PHOTOS,
+                CollectionKind.MUSIC
+            )
+            CollectionKind.PHOTOS -> listOf(
+                CollectionKind.VIDEOS,
+                CollectionKind.SNAPTUBE,
+                CollectionKind.MUSIC
+            )
             CollectionKind.CUSTOM -> emptyList()
             CollectionKind.UNCOMPLETED -> emptyList()
         }
@@ -148,7 +171,7 @@ object CollectionsStore {
         saveLocked(prefs, updated)
         val assignments = loadAssignments(prefs).filterValues { it != id }
         saveAssignments(prefs, assignments)
-        if (id in setOf("videos", "music", "snaptube", "uncompleted")) {
+        if (id in setOf("videos", "music", "photos", "snaptube", "uncompleted")) {
             val deleted = prefs.getStringSet(KEY_DELETED, emptySet()).orEmpty() + id
             prefs.edit().putStringSet(KEY_DELETED, deleted).apply()
         }

@@ -13,9 +13,11 @@ data class MediaProbe(
     val automaticCaptions: Set<String>,
     val captionLanguages: List<String>,
     val defaultCaptionLanguage: String?,
-    val webpageUrl: String?
+    val webpageUrl: String?,
+    val imageCount: Int = 0
 ) {
     val hasCaptions: Boolean get() = captionLanguages.isNotEmpty()
+    val isImagePost: Boolean get() = imageCount > 0
 }
 
 object MediaProbeParser {

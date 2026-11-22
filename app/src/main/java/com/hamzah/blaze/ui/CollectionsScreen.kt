@@ -73,13 +73,7 @@ fun CollectionsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                FilledTonalButton(
-                    onClick = { showAdd = true },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                ) {
+                FilledTonalButton(onClick = { showAdd = true }) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("New")
@@ -119,6 +113,7 @@ fun CollectionsScreen(
                                     when (collection.kind) {
                                         CollectionKind.SNAPTUBE -> "Default for Snaptube"
                                         CollectionKind.VIDEOS -> "Default for videos"
+                                        CollectionKind.PHOTOS -> "Default for photos"
                                         CollectionKind.MUSIC -> "Default for audio"
                                         CollectionKind.CUSTOM -> "Custom collection"
                                         CollectionKind.UNCOMPLETED -> "Continue watching"
@@ -219,9 +214,12 @@ fun CollectionsScreen(
                         CollectionsStore.delete(context, delete.id)
                         deleteTarget = null
                         onChanged()
-                    }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete")
                 }
             },
             dismissButton = {

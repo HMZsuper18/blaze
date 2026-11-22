@@ -20,5 +20,6 @@ data class DownloadedMedia(
     val sourceUrl: String?,
     val progress: PlaybackProgress? = null,
     val openFolder: File = folder,
-    val directSource: Boolean = false
+    val directSource: Boolean = false,
+    val imageCount: Int = 0
 )

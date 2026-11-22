@@ -1,6 +1,7 @@
 package com.hamzah.blaze.engine
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.util.Log
 import org.json.JSONObject
 import com.hamzah.blaze.data.DownloadRecord
@@ -155,16 +156,42 @@ object YtDlpEngine {
         }
     }
 
-    suspend fun probe(context: Context, url: String): MediaProbe = withContext(Dispatchers.IO) {
+    suspend fun probe(
+        context: Context,
+        url: String,
+        platform: Platform? = null
+    ): MediaProbe = withContext(Dispatchers.IO) {
         startOperation()
         try {
-            probeInternal(context, url)
+            probeInternal(context, url, platform)
         } finally {
             activeOperations.decrementAndGet()
         }
     }
 
-    private suspend fun probeInternal(context: Context, url: String): MediaProbe {
+    private suspend fun probeInternal(
+        context: Context,
+        url: String,
+        platform: Platform?
+    ): MediaProbe {
+        if (platform == Platform.INSTAGRAM) {
+            InstagramMedia.probe(url)?.let { post ->
+                return MediaProbe(
+                    title = post.title,
+                    thumbnail = post.images.firstOrNull(),
+                    durationSeconds = 0L,
+                    language = null,
+                    videoHeights = emptyList(),
+                    audioBitrates = emptyList(),
+                    manualSubtitles = emptySet(),
+                    automaticCaptions = emptySet(),
+                    captionLanguages = emptyList(),
+                    defaultCaptionLanguage = null,
+                    webpageUrl = url,
+                    imageCount = post.images.size
+                )
+            }
+        }
         ensureReady(context)
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-single-json")
@@ -185,8 +212,29 @@ object YtDlpEngine {
             val probe = MediaProbeParser.parse(response.out)
             Log.d(TAG, "Probe done: ${probe.videoHeights.size} qualities, ${probe.captionLanguages} captions")
             probe
-        } catch (canceled: YoutubeDL.CanceledException) {
-            throw IllegalStateException("Reading the video timed out. Try again.", canceled)
+        } catch (error: Throwable) {
+            if (error is YoutubeDL.CanceledException) {
+                throw IllegalStateException("Reading the video timed out. Try again.", error)
+            }
+            if (platform == Platform.INSTAGRAM) {
+                InstagramMedia.probeOembed(url)?.let { post ->
+                    return MediaProbe(
+                        title = post.title,
+                        thumbnail = post.images.firstOrNull(),
+                        durationSeconds = 0L,
+                        language = null,
+                        videoHeights = emptyList(),
+                        audioBitrates = emptyList(),
+                        manualSubtitles = emptySet(),
+                        automaticCaptions = emptySet(),
+                        captionLanguages = emptyList(),
+                        defaultCaptionLanguage = null,
+                        webpageUrl = url,
+                        imageCount = post.images.size
+                    )
+                }
+            }
+            throw error
         } finally {
             watchdog.cancel()
         }
@@ -210,8 +258,6 @@ object YtDlpEngine {
         record: DownloadRecord,
         onProgress: (Int) -> Unit
     ): DownloadResult {
-        ensureReady(context)
-
         Log.d(TAG, "Downloading ${record.platform.label} ${record.mediaType} ${record.quality ?: "best"}")
         val root = Storage.ensureRoot()
         val title = FileNaming.sanitizeTitle(record.title)
@@ -227,6 +273,52 @@ object YtDlpEngine {
         val processId = "blaze-${record.id}"
         var warning = record.warning?.takeIf { it.isNotBlank() }
 
+        if (record.mediaType == MediaType.IMAGE) {
+            return try {
+                val imageSet = InstagramMedia.downloadImages(record.url, temp) { percent ->
+                    onProgress((percent * 0.95f).toInt().coerceIn(0, 95))
+                }
+                val moved = imageSet.files.mapIndexed { index, file ->
+                    val target = File(
+                        folder,
+                        "image-%02d.%s".format(index + 1, file.extension.ifBlank { "jpg" })
+                    )
+                    moveIntoPlace(file, target)
+                    target
+                }
+                if (moved.isEmpty()) {
+                    throw IllegalStateException("This Instagram post has no downloadable photos")
+                }
+                if (imageSet.files.size < imageSet.expectedCount) {
+                    warning = appendWarning(
+                        warning,
+                        "Only ${imageSet.files.size} of ${imageSet.expectedCount} photos could be downloaded."
+                    )
+                }
+                if (moved.isNotEmpty()) {
+                    runCatching {
+                        MediaScannerConnection.scanFile(
+                            context,
+                            moved.map { it.absolutePath }.toTypedArray(),
+                            null,
+                            null
+                        )
+                    }
+                }
+                writeMetadata(folder, record, warning)
+                onProgress(100)
+                DownloadResult(
+                    folder = folder,
+                    mainFile = moved.first(),
+                    captionsFile = null,
+                    warning = warning
+                )
+            } finally {
+                temp.deleteRecursively()
+            }
+        }
+
+        ensureReady(context)
         return try {
             val mainFile = if (record.mediaType == MediaType.VIDEO) {
                 downloadVideo(record, processId, temp, onProgress)

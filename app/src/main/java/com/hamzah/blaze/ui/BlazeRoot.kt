@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -147,8 +148,9 @@ private fun sortedCollections(items: List<MediaCollection>): List<MediaCollectio
                     CollectionKind.UNCOMPLETED -> 0
                     CollectionKind.SNAPTUBE -> 1
                     CollectionKind.VIDEOS -> 2
-                    CollectionKind.MUSIC -> 3
-                    CollectionKind.CUSTOM -> 4
+                    CollectionKind.PHOTOS -> 3
+                    CollectionKind.MUSIC -> 4
+                    CollectionKind.CUSTOM -> 5
                 }
             },
             { it.name.lowercase() }
@@ -425,7 +427,11 @@ fun BlazeRoot() {
                             ?: Toast.makeText(context, "Folder not available", Toast.LENGTH_SHORT).show()
                     },
                     onPlayDownloaded = { item, playlist ->
-                        PlayerActivity.start(context, item, playlist)
+                        if (item.mediaType == MediaType.IMAGE) {
+                            FileActions.play(context, item)
+                        } else {
+                            PlayerActivity.start(context, item, playlist)
+                        }
                     },
                     onOpenDownloadedFolder = { item -> FileActions.openFolder(context, item.openFolder) },
                     onDeleteDownloaded = { item ->
@@ -887,9 +893,12 @@ private fun DownloadsScreen(
                     onClick = {
                         onDeleteDownloaded(target)
                         deleteTarget = null
-                    }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete")
                 }
             },
             dismissButton = {
@@ -1008,8 +1017,13 @@ private fun SnaptubeImportCard(
                 }
             } else {
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onCancel) {
-                    Text("Cancel import", color = MaterialTheme.colorScheme.error)
+                TextButton(
+                    onClick = onCancel,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text("Cancel import")
                 }
             }
         }
@@ -1118,9 +1132,17 @@ private fun AddLinkDialog(
                     },
                     singleLine = false,
                     maxLines = 4,
-                    label = { Text("YouTube, TikTok or Instagram link") },
+                    label = { Text("Link") },
+                    placeholder = { Text("Paste a URL") },
                     isError = error != null
                 )
+                if (error == null) {
+                    Text(
+                        "Supports YouTube, TikTok and Instagram links.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 TextButton(
                     onClick = {
                         clipboard?.primaryClip
@@ -1242,7 +1264,13 @@ private fun DownloadCard(
                         buildString {
                             append(record.platform.label)
                             append(" • ")
-                            append(if (record.mediaType == MediaType.VIDEO) "Video" else "Audio")
+                            append(
+                                when (record.mediaType) {
+                                    MediaType.VIDEO -> "Video"
+                                    MediaType.AUDIO -> "Audio"
+                                    MediaType.IMAGE -> "Photos"
+                                }
+                            )
                             if (record.mediaType == MediaType.VIDEO && record.quality != null) {
                                 append(" ")
                                 append(record.quality)
@@ -1405,9 +1433,20 @@ private fun DownloadedCard(
                         buildString {
                             append(item.platform.label)
                             append(" • ")
-                            append(if (item.mediaType == MediaType.VIDEO) "Video" else "Audio")
+                            append(
+                                when (item.mediaType) {
+                                    MediaType.VIDEO -> "Video"
+                                    MediaType.AUDIO -> "Audio"
+                                    MediaType.IMAGE -> "Photos"
+                                }
+                            )
                             append(" • ")
                             append(Formatters.bytes(item.size))
+                            if (item.mediaType == MediaType.IMAGE && item.imageCount > 0) {
+                                append(" • ")
+                                append(item.imageCount)
+                                append(" photos")
+                            }
                             if (item.captionsFile != null) append(" • Captions")
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -1607,11 +1646,12 @@ private fun IconAction(
 }
 
 private fun statusText(record: DownloadRecord): String {
+    val preparing = if (record.mediaType == MediaType.IMAGE) "Preparing photos…" else "Preparing video…"
     return when (record.status) {
         DownloadStatus.QUEUED -> "Queued"
-        DownloadStatus.PROBING -> "Preparing video…"
+        DownloadStatus.PROBING -> preparing
         DownloadStatus.DOWNLOADING ->
-            if (record.progress <= 0) "Preparing video…" else "Downloading… ${record.progress}%"
+            if (record.progress <= 0) preparing else "Downloading… ${record.progress}%"
         DownloadStatus.COMPLETED -> "Completed"
         DownloadStatus.FAILED -> "Failed"
         DownloadStatus.CANCELED -> "Canceled"

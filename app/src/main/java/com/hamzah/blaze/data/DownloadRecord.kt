@@ -6,7 +6,8 @@ import com.hamzah.blaze.util.Platform
 
 enum class MediaType {
     VIDEO,
-    AUDIO
+    AUDIO,
+    IMAGE
 }
 
 enum class DownloadStatus {

@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import com.hamzah.blaze.data.DownloadRecord
 import com.hamzah.blaze.data.DownloadStatus
 import com.hamzah.blaze.data.Downloads
+import com.hamzah.blaze.data.MediaType
 import com.hamzah.blaze.engine.YtDlpEngine
 import com.hamzah.blaze.util.FileNaming
 import com.hamzah.blaze.util.Storage
@@ -67,6 +68,11 @@ class DownloadQueueWorker(
 
         Downloads.setFolder(record.id, folder.absolutePath)
         val current = record.copy(folderPath = folder.absolutePath)
+        val preparing = if (current.mediaType == MediaType.IMAGE) {
+            "Preparing photos…"
+        } else {
+            "Preparing video…"
+        }
         Downloads.setStatus(record.id, DownloadStatus.PROBING)
 
         setForeground(
@@ -91,7 +97,7 @@ class DownloadQueueWorker(
                 Notifications.foreground(
                     applicationContext,
                     current,
-                    "Preparing video…",
+                    preparing,
                     0,
                     true
                 )
@@ -114,7 +120,13 @@ class DownloadQueueWorker(
                     Notifications.updateProgress(
                         applicationContext,
                         current,
-                        if (progress <= 0) "Preparing video…" else "Downloading… $progress%",
+                        if (progress <= 0) {
+                            preparing
+                        } else if (current.mediaType == MediaType.IMAGE) {
+                            "Downloading photos… $progress%"
+                        } else {
+                            "Downloading… $progress%"
+                        },
                         progress,
                         progress <= 0
                     )

@@ -445,7 +445,7 @@ fun PlayerScreen(
                 }
             }
 
-            MediaType.AUDIO -> Unit
+            MediaType.AUDIO, MediaType.IMAGE -> Unit
         }
 
         if (!isInPip && mediaType == MediaType.AUDIO) {

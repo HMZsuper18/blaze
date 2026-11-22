@@ -171,10 +171,13 @@ private fun ShareSheet(
 
         state = ShareUiState.Loading
         try {
-            val probe = YtDlpEngine.probe(context, shared.url)
+            val probe = YtDlpEngine.probe(context, shared.url, shared.platform)
             quality = probe.videoHeights.firstOrNull { it <= 1080 } ?: probe.videoHeights.firstOrNull()
             wantsCaptions = shared.platform == Platform.YOUTUBE && probe.hasCaptions
             captionLang = probe.defaultCaptionLanguage
+            mediaType = if (probe.isImagePost) MediaType.IMAGE else {
+                if (mediaType == MediaType.IMAGE) MediaType.VIDEO else mediaType
+            }
             state = ShareUiState.Ready(probe)
         } catch (canceled: CancellationException) {
             throw canceled
@@ -198,14 +201,16 @@ private fun ShareSheet(
         submitting = true
 
         val isYouTube = shared.platform == Platform.YOUTUBE
-        val selection = if (isYouTube && wantsCaptions) {
+        val downloadType = if (probe.isImagePost) MediaType.IMAGE else mediaType
+        val selection = if (downloadType != MediaType.IMAGE && isYouTube && wantsCaptions) {
             captionLang?.let {
                 SubtitleSelector.choose(it, probe.manualSubtitles, probe.automaticCaptions)
             }
         } else {
             null
         }
-        val noCaptions = isYouTube &&
+        val noCaptions = downloadType != MediaType.IMAGE &&
+            isYouTube &&
             wantsCaptions &&
             selection == null
         val warning = if (noCaptions) {
@@ -219,8 +224,8 @@ private fun ShareSheet(
                 platform = shared.platform,
                 title = probe.title,
                 thumbnail = probe.thumbnail,
-                mediaType = mediaType,
-                quality = if (mediaType == MediaType.VIDEO) quality else null,
+                mediaType = downloadType,
+                quality = if (downloadType == MediaType.VIDEO) quality else null,
                 captionsWanted = selection != null,
                 captionLang = if (selection != null) captionLang else null,
                 captionKey = selection?.key,
@@ -343,7 +348,14 @@ private fun ShareSheet(
                             enabled = !submitting
                         ) {
                             Text(
-                                if (mediaType == MediaType.VIDEO) "Download video" else "Download audio"
+                                when {
+                                    ready.probe.isImagePost -> {
+                                        val count = ready.probe.imageCount
+                                        if (count == 1) "Download photo" else "Download $count photos"
+                                    }
+                                    mediaType == MediaType.VIDEO -> "Download video"
+                                    else -> "Download audio"
+                                }
                             )
                         }
                     }
@@ -467,6 +479,20 @@ private fun ReadyState(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+
+    if (probe.isImagePost) {
+        Spacer(Modifier.height(16.dp))
+        Text(
+            if (probe.imageCount == 1) {
+                "1 photo will be saved to Blaze."
+            } else {
+                "${probe.imageCount} photos will be saved to Blaze."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
     }
 
     Spacer(Modifier.height(16.dp))

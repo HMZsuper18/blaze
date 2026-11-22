@@ -16,14 +16,14 @@ import java.io.File
 object FileActions {
     fun play(context: Context, record: DownloadRecord): Boolean {
         val file = Notifications.fileFor(record) ?: return false
-        return playFile(context, file)
+        return playFile(context, file, chooser = record.mediaType != MediaType.IMAGE)
     }
 
     fun play(context: Context, item: DownloadedMedia): Boolean {
-        return playFile(context, item.mainFile)
+        return playFile(context, item.mainFile, chooser = item.mediaType != MediaType.IMAGE)
     }
 
-    private fun playFile(context: Context, file: File): Boolean {
+    private fun playFile(context: Context, file: File, chooser: Boolean = true): Boolean {
         return runCatching {
             val uri = FileProvider.getUriForFile(
                 context,
@@ -33,7 +33,11 @@ object FileActions {
             val intent = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, mimeFor(file))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(Intent.createChooser(intent, "Open with"))
+            if (chooser) {
+                context.startActivity(Intent.createChooser(intent, "Open with"))
+            } else {
+                context.startActivity(intent)
+            }
             true
         }.getOrElse {
             Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
@@ -47,6 +51,9 @@ object FileActions {
             "mkv" -> "video/x-matroska"
             "webm" -> "video/webm"
             "3gp" -> "video/3gpp"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
             "m4a" -> "audio/mp4"
             "mp3" -> "audio/mpeg"
             "aac" -> "audio/aac"
