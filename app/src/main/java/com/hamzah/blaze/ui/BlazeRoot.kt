@@ -109,7 +109,6 @@ import com.hamzah.blaze.data.MediaType
 import com.hamzah.blaze.data.SnaptubeImporter
 import com.hamzah.blaze.download.DownloadScheduler
 import com.hamzah.blaze.download.Notifications
-import com.hamzah.blaze.download.SnaptubeScheduler
 import com.hamzah.blaze.engine.YtDlpEngine
 import com.hamzah.blaze.util.CriticalPermissions
 import com.hamzah.blaze.util.AudioWaveform
@@ -139,6 +138,7 @@ private enum class BlazeTab(val label: String) {
 private val PillTabs = listOf(BlazeTab.Downloads, BlazeTab.Collections)
 
 private val MediaSlotWidth = 114.dp
+private val MediaSlotHeight = 64.dp
 
 private fun sortedCollections(items: List<MediaCollection>): List<MediaCollection> {
     return items.sortedWith(
@@ -160,24 +160,19 @@ private fun sortedCollections(items: List<MediaCollection>): List<MediaCollectio
 private data class UiData(
     val records: List<DownloadRecord>,
     val downloaded: List<DownloadedMedia>,
-    val stats: SnaptubeImporter.Stats,
     val collections: List<MediaCollection>,
-    val assignments: Map<String, String>,
-    val snaptubeRunning: Boolean,
-    val snaptubeDismissed: Boolean
+    val assignments: Map<String, String>
 )
 
 private fun loadUiData(context: android.content.Context): UiData {
     val records = Downloads.listAll()
     val files = DownloadsScanner.scan(context)
-    val stats = SnaptubeImporter.stats(context)
     val snaptubeVisible = SnaptubeImporter.isDirectLibraryEnabled(context)
     val seededCollections = CollectionsStore.seed(
         context,
-        snaptubeVisible && (
-            files.any { it.platform == com.hamzah.blaze.util.Platform.SNAPTUBE } ||
-                stats.available
-            )
+        snaptubeVisible && files.any {
+            it.platform == com.hamzah.blaze.util.Platform.SNAPTUBE
+        }
     )
     val collections = sortedCollections(
         if (snaptubeVisible) {
@@ -189,11 +184,8 @@ private fun loadUiData(context: android.content.Context): UiData {
     return UiData(
         records = records,
         downloaded = mergeThumbnails(records, files),
-        stats = stats,
         collections = collections,
-        assignments = CollectionsStore.assignments(context),
-        snaptubeRunning = SnaptubeImporter.isRunning(context),
-        snaptubeDismissed = SnaptubeImporter.isDismissed(context)
+        assignments = CollectionsStore.assignments(context)
     )
 }
 
@@ -216,6 +208,7 @@ fun BlazeRoot() {
     var showMoveDialog by remember { mutableStateOf(false) }
     var showNewCollectionForMove by remember { mutableStateOf(false) }
     var showAddLinkDialog by remember { mutableStateOf(false) }
+    var showDeleteSelectedDialog by remember { mutableStateOf(false) }
 
     fun clearSelection() {
         selectionMode = false
@@ -223,27 +216,21 @@ fun BlazeRoot() {
         moveTargets = emptySet()
         showMoveDialog = false
         showNewCollectionForMove = false
+        showDeleteSelectedDialog = false
     }
     var hasStorage by remember { mutableStateOf(Storage.hasAccess(context)) }
     var criticalReady by remember { mutableStateOf(CriticalPermissions.isReady(context)) }
     var records by remember { mutableStateOf<List<DownloadRecord>>(emptyList()) }
     var downloaded by remember { mutableStateOf<List<DownloadedMedia>>(emptyList()) }
-    var snaptubeStats by remember { mutableStateOf<SnaptubeImporter.Stats?>(null) }
-    var snaptubeRunning by remember { mutableStateOf(SnaptubeImporter.isRunning(context)) }
-    var snaptubeDismissed by remember { mutableStateOf(SnaptubeImporter.isDismissed(context)) }
     var snaptubeVisible by remember { mutableStateOf(SnaptubeImporter.isDirectLibraryEnabled(context)) }
-    var confirmSnaptubeImport by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
             val data = withContext(Dispatchers.IO) { loadUiData(context) }
             records = data.records
             downloaded = data.downloaded
-            snaptubeStats = data.stats
             collections = data.collections
             assignments = data.assignments
-            snaptubeRunning = data.snaptubeRunning
-            snaptubeDismissed = data.snaptubeDismissed
             if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
                 selectedCollectionId = null
             }
@@ -264,7 +251,7 @@ fun BlazeRoot() {
     LaunchedEffect(Unit) {
         delay(2500)
         withContext(Dispatchers.IO) {
-            SnaptubeImporter.backfillThumbnails(context)
+            SnaptubeImporter.prepareDirectMode(context)
             ThumbnailStore.migrateLegacy(Storage.root())
             val records = Downloads.listAll()
             val items = DownloadsScanner.scan(context)
@@ -287,7 +274,7 @@ fun BlazeRoot() {
     }
 
     LaunchedEffect(Unit) {
-        delay(6_000)
+        delay(60_000)
         withContext(Dispatchers.IO) { YtDlpEngine.autoUpdateIfDue(context) }
     }
 
@@ -300,11 +287,8 @@ fun BlazeRoot() {
                     val data = withContext(Dispatchers.IO) { loadUiData(context) }
                     records = data.records
                     downloaded = data.downloaded
-                    snaptubeStats = data.stats
                     collections = data.collections
                     assignments = data.assignments
-                    snaptubeRunning = data.snaptubeRunning
-                    snaptubeDismissed = data.snaptubeDismissed
                     if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
                         selectedCollectionId = null
                     }
@@ -359,9 +343,6 @@ fun BlazeRoot() {
                     DownloadsScreen(
                     records = records,
                     downloaded = downloaded,
-                    snaptubeStats = snaptubeStats,
-                    snaptubeRunning = snaptubeRunning,
-                    snaptubeDismissed = snaptubeDismissed,
                     collections = collections,
                     assignments = assignments,
                     selectedCollectionId = selectedCollectionId,
@@ -384,15 +365,6 @@ fun BlazeRoot() {
                         }
                     },
                     onAddLink = { showAddLinkDialog = true },
-                    onRequestSnaptubeImport = { confirmSnaptubeImport = true },
-                    onDismissSnaptube = {
-                        SnaptubeImporter.dismissRecommendation(context)
-                        snaptubeDismissed = true
-                    },
-                    onCancelSnaptube = {
-                        SnaptubeScheduler.cancel(context)
-                        snaptubeRunning = false
-                    },
                     onGrantAccess = {
                         runCatching { context.startActivity(Storage.accessSettingsIntent(context)) }
                             .onFailure {
@@ -436,38 +408,8 @@ fun BlazeRoot() {
                     onOpenDownloadedFolder = { item -> FileActions.openFolder(context, item.openFolder) },
                     onDeleteDownloaded = { item ->
                         scope.launch {
-                            val deleted = withContext(Dispatchers.IO) {
-                                if (item.directSource) {
-                                    val mainDeleted = !item.mainFile.exists() ||
-                                        runCatching { item.mainFile.delete() }.getOrDefault(false)
-                                    if (mainDeleted) {
-                                        item.captionsFile?.let { caption ->
-                                            runCatching { caption.delete() }
-                                            runCatching {
-                                                caption.parentFile
-                                                    ?.takeIf { it.listFiles().isNullOrEmpty() }
-                                                    ?.delete()
-                                            }
-                                        }
-                                        item.folder.deleteRecursively()
-                                        runCatching {
-                                            MediaScannerConnection.scanFile(
-                                                context,
-                                                arrayOf(item.mainFile.absolutePath),
-                                                null,
-                                                null
-                                            )
-                                        }
-                                    }
-                                    mainDeleted
-                                } else {
-                                    item.folder.deleteRecursively()
-                                }
-                            }
+                            val deleted = deleteDownloadedMedia(context, item)
                             if (deleted) {
-                                ThumbnailStore.delete(item.folder)
-                                Downloads.deleteByFolderPath(item.folder.absolutePath)
-                                CollectionsStore.assign(context, item.folder.absolutePath, null)
                                 refresh()
                             } else {
                                 Toast.makeText(
@@ -513,6 +455,7 @@ fun BlazeRoot() {
             SelectionBottomBar(
                 count = selectedFolders.size,
                 onClear = { clearSelection() },
+                onDelete = { showDeleteSelectedDialog = true },
                 onMove = {
                     moveTargets = selectedFolders
                     showMoveDialog = true
@@ -547,46 +490,64 @@ fun BlazeRoot() {
         )
     }
 
-    val importStats = snaptubeStats
-    if (confirmSnaptubeImport && importStats != null) {
+    if (showDeleteSelectedDialog) {
+        val selectedItems = downloaded.filter {
+            it.folder.absolutePath in selectedFolders
+        }
+        val directCount = selectedItems.count { it.directSource }
         AlertDialog(
-            onDismissRequest = { confirmSnaptubeImport = false },
-            title = { Text("Import from Snaptube?") },
+            onDismissRequest = { showDeleteSelectedDialog = false },
+            title = {
+                Text(
+                    if (selectedItems.size == 1) {
+                        "Delete this item?"
+                    } else {
+                        "Delete ${selectedItems.size} items?"
+                    }
+                )
+            },
             text = {
                 Text(
-                    buildString {
-                        append("Copy ")
-                        append(importStats.pendingVideos)
-                        append(" videos")
-                        if (importStats.pendingAudio > 0) {
-                            append(", ")
-                            append(importStats.pendingAudio)
-                            append(" audio files")
-                        }
-                        if (importStats.pendingCaptions > 0) {
-                            append(", ")
-                            append(importStats.pendingCaptions)
-                            append(" caption files")
-                        }
-                        append(" (")
-                        append(Formatters.bytes(importStats.totalBytes))
-                        append(") into Blaze?\n\nThe original Snaptube files stay untouched.")
+                    if (directCount > 0) {
+                        "This permanently deletes the selected media. $directCount SnapTube item(s) will also delete their original file and captions. This cannot be undone."
+                    } else {
+                        "This permanently deletes the selected media and captions. This cannot be undone."
                     }
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        confirmSnaptubeImport = false
-                        SnaptubeScheduler.enqueue(context)
-                        snaptubeRunning = true
-                    }
+                        showDeleteSelectedDialog = false
+                        scope.launch {
+                            var deleted = 0
+                            withContext(Dispatchers.IO) {
+                                for (item in selectedItems) {
+                                    if (deleteDownloadedMedia(context, item)) deleted++
+                                }
+                            }
+                            clearSelection()
+                            refresh()
+                            Toast.makeText(
+                                context,
+                                if (deleted == selectedItems.size) {
+                                    "Deleted $deleted item(s)"
+                                } else {
+                                    "Deleted $deleted of ${selectedItems.size} item(s)"
+                                },
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
                 ) {
-                    Text("Copy")
+                    Text("Delete")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmSnaptubeImport = false }) {
+                TextButton(onClick = { showDeleteSelectedDialog = false }) {
                     Text("Cancel")
                 }
             }
@@ -718,9 +679,6 @@ fun BlazeRoot() {
 private fun DownloadsScreen(
     records: List<DownloadRecord>,
     downloaded: List<DownloadedMedia>,
-    snaptubeStats: SnaptubeImporter.Stats?,
-    snaptubeRunning: Boolean,
-    snaptubeDismissed: Boolean,
     collections: List<MediaCollection>,
     assignments: Map<String, String>,
     selectedCollectionId: String?,
@@ -730,9 +688,6 @@ private fun DownloadsScreen(
     selectedFolders: Set<String>,
     onToggleSelected: (DownloadedMedia) -> Unit,
     onAddLink: () -> Unit,
-    onRequestSnaptubeImport: () -> Unit,
-    onDismissSnaptube: () -> Unit,
-    onCancelSnaptube: () -> Unit,
     onGrantAccess: () -> Unit,
     onCancel: (DownloadRecord) -> Unit,
     onRetry: (DownloadRecord) -> Unit,
@@ -770,21 +725,6 @@ private fun DownloadsScreen(
         if (!hasStorage) {
             item {
                 StoragePermissionCard(onGrantAccess)
-            }
-        }
-
-        val pendingSnaptube = snaptubeStats?.takeIf {
-            it.available && (it.hasPending || snaptubeRunning)
-        }
-        if (pendingSnaptube != null && (!snaptubeDismissed || snaptubeRunning)) {
-            item {
-                SnaptubeImportCard(
-                    stats = pendingSnaptube,
-                    running = snaptubeRunning,
-                    onImport = onRequestSnaptubeImport,
-                    onDismiss = onDismissSnaptube,
-                    onCancel = onCancelSnaptube
-                )
             }
         }
 
@@ -939,93 +879,6 @@ private fun CollectionFilterRow(
                 label = { Text(collection.name) },
                 colors = chipColors
             )
-        }
-    }
-}
-
-@Composable
-private fun SnaptubeImportCard(
-    stats: SnaptubeImporter.Stats,
-    running: Boolean,
-    onImport: () -> Unit,
-    onDismiss: () -> Unit,
-    onCancel: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        ),
-        shape = MaterialTheme.shapes.large
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_download),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Import from Snaptube",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!running) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_cancel),
-                            contentDescription = "Dismiss",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (running) {
-                    "Copying Snaptube files in the background…"
-                } else {
-                    buildString {
-                        append("Found ")
-                        append(stats.pendingVideos)
-                        append(" videos")
-                        if (stats.pendingAudio > 0) {
-                            append(", ")
-                            append(stats.pendingAudio)
-                            append(" audio")
-                        }
-                        if (stats.pendingCaptions > 0) {
-                            append(", ")
-                            append(stats.pendingCaptions)
-                            append(" captions")
-                        }
-                        append(" (")
-                        append(Formatters.bytes(stats.totalBytes))
-                        append("). Copy them into Blaze?")
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            if (!running) {
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = onImport) {
-                    Text("Import")
-                }
-            } else {
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = onCancel,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text("Cancel import")
-                }
-            }
         }
     }
 }
@@ -1218,37 +1071,39 @@ private fun DownloadCard(
         shape = MaterialTheme.shapes.large
     ) {
         Column(Modifier.padding(14.dp)) {
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .width(MediaSlotWidth)
-                        .height(64.dp),
+                        .height(MediaSlotHeight),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!record.thumbnail.isNullOrBlank()) {
                         AsyncImage(
                             model = thumbnailModel,
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            contentScale = if (record.mediaType == MediaType.AUDIO) {
+                                ContentScale.Crop
+                            } else {
+                                ContentScale.Fit
+                            },
+                            modifier = if (record.mediaType == MediaType.AUDIO) {
+                                Modifier
+                                    .size(MediaSlotHeight)
+                                    .clip(MaterialTheme.shapes.medium)
+                            } else {
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(MaterialTheme.shapes.medium)
+                            }
                         )
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(MaterialTheme.shapes.medium),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_download),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(30.dp)
+                        )
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1502,21 +1357,31 @@ private fun MediaArt(item: DownloadedMedia) {
     Box(
         modifier = Modifier
             .width(MediaSlotWidth)
-            .height(64.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            .height(MediaSlotHeight),
         contentAlignment = Alignment.Center
     ) {
         if (model != null && !broken) {
             AsyncImage(
                 model = imageModel,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                contentScale = if (item.mediaType == MediaType.AUDIO) {
+                    ContentScale.Crop
+                } else {
+                    ContentScale.Fit
+                },
+                modifier = if (item.mediaType == MediaType.AUDIO) {
+                    Modifier
+                        .size(MediaSlotHeight)
+                        .clip(shape)
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                },
                 onError = { failedModel = model }
             )
         } else if (item.mediaType == MediaType.AUDIO) {
-            AudioBars(item, width = MediaSlotWidth, height = 64.dp)
+            AudioBars(item, width = MediaSlotHeight, height = MediaSlotHeight)
         } else {
             Icon(
                 painter = painterResource(R.drawable.ic_play),
@@ -1645,13 +1510,54 @@ private fun IconAction(
     }
 }
 
+private suspend fun deleteDownloadedMedia(
+    context: android.content.Context,
+    item: DownloadedMedia
+): Boolean = withContext(Dispatchers.IO) {
+    val deleted = if (item.directSource) {
+        val mainDeleted = !item.mainFile.exists() ||
+            runCatching { item.mainFile.delete() }.getOrDefault(false)
+        if (mainDeleted) {
+            item.captionsFile?.let { caption ->
+                runCatching { caption.delete() }
+                runCatching {
+                    caption.parentFile
+                        ?.takeIf { it.listFiles().isNullOrEmpty() }
+                        ?.delete()
+                }
+            }
+            item.folder.deleteRecursively()
+            runCatching {
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(item.mainFile.absolutePath),
+                    null,
+                    null
+                )
+            }
+        }
+        mainDeleted
+    } else {
+        item.folder.deleteRecursively()
+    }
+    if (deleted) {
+        ThumbnailStore.delete(item.folder)
+        Downloads.deleteByFolderPath(item.folder.absolutePath)
+        CollectionsStore.assign(context, item.folder.absolutePath, null)
+    }
+    deleted
+}
+
 private fun statusText(record: DownloadRecord): String {
     val preparing = if (record.mediaType == MediaType.IMAGE) "Preparing photos…" else "Preparing video…"
     return when (record.status) {
         DownloadStatus.QUEUED -> "Queued"
         DownloadStatus.PROBING -> preparing
-        DownloadStatus.DOWNLOADING ->
-            if (record.progress <= 0) preparing else "Downloading… ${record.progress}%"
+        DownloadStatus.DOWNLOADING -> when {
+            record.progress <= 0 -> "Connecting…"
+            record.progress >= 95 -> "Finishing…"
+            else -> "Downloading… ${record.progress}%"
+        }
         DownloadStatus.COMPLETED -> "Completed"
         DownloadStatus.FAILED -> "Failed"
         DownloadStatus.CANCELED -> "Canceled"
@@ -1672,6 +1578,7 @@ private fun statusColor(status: DownloadStatus): Color {
 private fun SelectionBottomBar(
     count: Int,
     onClear: () -> Unit,
+    onDelete: () -> Unit,
     onMove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1685,14 +1592,26 @@ private fun SelectionBottomBar(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Clear selection"
+                )
+            }
             Text(
                 "$count selected",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onClear) {
-                Text("Clear")
+            TextButton(
+                onClick = onDelete,
+                enabled = count > 0,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                )
+            ) {
+                Text("Delete")
             }
             Spacer(Modifier.width(4.dp))
             Button(

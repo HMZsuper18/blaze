@@ -1,5 +1,6 @@
 package com.hamzah.blaze.download
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,7 +20,6 @@ object Notifications {
     const val CHANNEL_DOWNLOADS = "downloads"
     const val CHANNEL_COMPLETE = "complete"
     const val PROGRESS_ID = 1001
-    const val IMPORT_ID = 1300
     const val ACTION_CANCEL = "com.hamzah.blaze.CANCEL_DOWNLOAD"
     const val EXTRA_ID = "record_id"
 
@@ -123,85 +123,6 @@ object Notifications {
         notifySafely(context, PROGRESS_ID, builder.build())
     }
 
-    fun importForeground(
-        context: Context,
-        text: String,
-        progress: Int,
-        max: Int,
-        indeterminate: Boolean
-    ): ForegroundInfo {
-        val notification = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
-            .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("Importing from Snaptube")
-            .setContentText(text)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setProgress(max.coerceAtLeast(1), progress.coerceIn(0, max.coerceAtLeast(1)), indeterminate)
-            .setContentIntent(openApp(context))
-            .build()
-        return ForegroundInfo(
-            IMPORT_ID,
-            notification,
-            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        )
-    }
-
-    fun updateImport(
-        context: Context,
-        text: String,
-        progress: Int,
-        max: Int,
-        indeterminate: Boolean
-    ) {
-        val notification = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
-            .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("Importing from Snaptube")
-            .setContentText(text)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setProgress(max.coerceAtLeast(1), progress.coerceIn(0, max.coerceAtLeast(1)), indeterminate)
-            .setContentIntent(openApp(context))
-            .build()
-        notifySafely(context, IMPORT_ID, notification)
-    }
-
-    fun importComplete(context: Context, videos: Int, audio: Int, captions: Int, failed: Int) {
-        val text = buildString {
-            append("Copied $videos videos")
-            if (audio > 0) append(", $audio audio files")
-            if (captions > 0) append(", $captions caption files")
-            if (failed > 0) append(". $failed items were skipped")
-            append(".")
-        }
-        val notification = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
-            .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("Snaptube import finished")
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
-            .setContentIntent(openApp(context))
-            .build()
-        notifySafely(context, IMPORT_ID + 1, notification)
-    }
-
-    fun importFailed(context: Context, message: String) {
-        val notification = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
-            .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("Snaptube import failed")
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setAutoCancel(true)
-            .setContentIntent(openApp(context))
-            .build()
-        notifySafely(context, IMPORT_ID + 1, notification)
-    }
-
     fun completed(context: Context, record: DownloadRecord, warning: String?) {
         val text = if (warning.isNullOrBlank()) "Download complete." else warning
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
@@ -261,6 +182,7 @@ object Notifications {
         )
     }
 
+    @SuppressLint("MissingPermission")
     private fun notifySafely(context: Context, id: Int, notification: Notification) {
         runCatching {
             NotificationManagerCompat.from(context).notify(id, notification)

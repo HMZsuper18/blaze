@@ -172,7 +172,9 @@ private fun ShareSheet(
         state = ShareUiState.Loading
         try {
             val probe = YtDlpEngine.probe(context, shared.url, shared.platform)
-            quality = probe.videoHeights.firstOrNull { it <= 1080 } ?: probe.videoHeights.firstOrNull()
+            quality = probe.videoHeights.firstOrNull { it <= 720 }
+                ?: probe.videoHeights.firstOrNull { it <= 1080 }
+                ?: probe.videoHeights.firstOrNull()
             wantsCaptions = shared.platform == Platform.YOUTUBE && probe.hasCaptions
             captionLang = probe.defaultCaptionLanguage
             mediaType = if (probe.isImagePost) MediaType.IMAGE else {
@@ -234,6 +236,31 @@ private fun ShareSheet(
             )
         )
         Notifications.queued(context, recordId, probe.title)
+        DownloadScheduler.enqueue(context)
+        Toast.makeText(context, "Added to Blaze downloads", Toast.LENGTH_SHORT).show()
+        onStarted()
+    }
+
+    fun startQuickDownload() {
+        val shared = link ?: return
+        if (submitting) return
+        submitting = true
+        val recordId = Downloads.insert(
+            NewDownload(
+                url = shared.url,
+                platform = shared.platform,
+                title = "",
+                thumbnail = null,
+                mediaType = MediaType.VIDEO,
+                quality = 720,
+                captionsWanted = shared.platform == Platform.YOUTUBE,
+                captionLang = null,
+                captionKey = null,
+                captionAuto = false,
+                warning = null
+            )
+        )
+        Notifications.queued(context, recordId, "Preparing download…")
         DownloadScheduler.enqueue(context)
         Toast.makeText(context, "Added to Blaze downloads", Toast.LENGTH_SHORT).show()
         onStarted()
@@ -359,6 +386,26 @@ private fun ShareSheet(
                             )
                         }
                     }
+                } else if (link != null && state is ShareUiState.Loading) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = onClose, enabled = !submitting) {
+                            Text("Cancel")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { startQuickDownload() },
+                            enabled = !submitting
+                        ) {
+                            Text("Download 720p")
+                        }
+                    }
                 }
             }
         }
@@ -457,7 +504,7 @@ private fun ReadyState(
         AsyncImage(
             model = probe.thumbnail,
             contentDescription = null,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(178.dp)

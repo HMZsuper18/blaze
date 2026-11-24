@@ -9,11 +9,16 @@ import com.hamzah.blaze.data.DownloadRecord
 import com.hamzah.blaze.data.DownloadStatus
 import com.hamzah.blaze.data.Downloads
 import com.hamzah.blaze.data.MediaType
+import com.hamzah.blaze.engine.SubtitleSelector
 import com.hamzah.blaze.engine.YtDlpEngine
 import com.hamzah.blaze.util.FileNaming
 import com.hamzah.blaze.util.Storage
 import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 
 private const val TAG = "BlazeWorker"
@@ -32,9 +37,17 @@ class DownloadQueueWorker(
             Log.i(TAG, "Recovered $recovered interrupted download(s)")
         }
 
-        while (!isStopped) {
-            val queued = Downloads.nextQueued() ?: break
-            process(queued)
+        supervisorScope {
+            val semaphore = Semaphore(2)
+            val jobs = mutableListOf<Job>()
+            while (!isStopped) {
+                val queued = Downloads.nextQueued() ?: break
+                Downloads.setStatus(queued.id, DownloadStatus.PROBING)
+                jobs += launch {
+                    semaphore.withPermit { process(queued) }
+                }
+            }
+            jobs.forEach { it.join() }
         }
         if (!isStopped) {
             YtDlpEngine.autoUpdateIfDue(applicationContext)
@@ -51,10 +64,89 @@ class DownloadQueueWorker(
             return
         }
 
+        var current = record
+        if (record.title.isBlank()) {
+            Downloads.setStatus(record.id, DownloadStatus.PROBING)
+            setForeground(
+                Notifications.foreground(
+                    applicationContext,
+                    record.copy(title = "Reading video…"),
+                    "Reading video…",
+                    0,
+                    true
+                )
+            )
+            val probe = try {
+                YtDlpEngine.probe(applicationContext, record.url, record.platform)
+            } catch (error: Throwable) {
+                val message = YtDlpEngine.friendlyError(error)
+                Downloads.fail(record.id, message)
+                Notifications.failed(applicationContext, record, message)
+                return
+            }
+            val isImage = probe.isImagePost
+            val wantsCaptions = !isImage &&
+                record.platform == com.hamzah.blaze.util.Platform.YOUTUBE &&
+                record.captionsWanted
+            val selection = if (wantsCaptions) {
+                probe.defaultCaptionLanguage?.let {
+                    SubtitleSelector.choose(
+                        it,
+                        probe.manualSubtitles,
+                        probe.automaticCaptions
+                    )
+                }
+            } else {
+                null
+            }
+            val captionLang = if (selection != null) probe.defaultCaptionLanguage else null
+            val warning = when {
+                isImage -> null
+                wantsCaptions && selection == null ->
+                    "No Arabic or English captions were available. The download will continue without captions."
+                else -> record.warning
+            }
+            val quality = if (isImage) {
+                null
+            } else {
+                record.quality
+                    ?: probe.videoHeights.firstOrNull { it <= 720 }
+                    ?: probe.videoHeights.firstOrNull()
+            }
+            current = record.copy(
+                title = probe.title,
+                thumbnail = probe.thumbnail,
+                mediaType = if (isImage) MediaType.IMAGE else record.mediaType,
+                quality = quality,
+                captionsWanted = selection != null,
+                captionLang = captionLang,
+                captionKey = selection?.key,
+                captionAuto = selection?.auto == true,
+                warning = warning
+            )
+            Downloads.updateProbe(
+                id = record.id,
+                title = current.title,
+                thumbnail = current.thumbnail,
+                mediaType = current.mediaType,
+                quality = current.quality,
+                captionsWanted = current.captionsWanted,
+                captionLang = current.captionLang,
+                captionKey = current.captionKey,
+                captionAuto = current.captionAuto,
+                warning = current.warning
+            )
+            if (isStopped || Downloads.get(record.id)?.status == DownloadStatus.CANCELED) {
+                Downloads.setStatus(record.id, DownloadStatus.CANCELED)
+                Notifications.canceled(applicationContext, current)
+                return
+            }
+        }
+
         val folder = try {
-            val safeTitle = FileNaming.sanitizeTitle(record.title)
-            val target = record.folderPath?.let(::File)
-                ?: FileNaming.uniqueFolder(Storage.ensureRoot(), record.platform, safeTitle)
+            val safeTitle = FileNaming.sanitizeTitle(current.title)
+            val target = current.folderPath?.let(::File)
+                ?: FileNaming.uniqueFolder(Storage.ensureRoot(), current.platform, safeTitle)
             if (!target.exists() && !target.mkdirs()) {
                 throw IllegalStateException("Could not create the Blaze folder")
             }
@@ -62,17 +154,12 @@ class DownloadQueueWorker(
         } catch (error: Throwable) {
             val message = YtDlpEngine.friendlyError(error)
             Downloads.fail(record.id, message)
-            Notifications.failed(applicationContext, record, message)
+            Notifications.failed(applicationContext, current, message)
             return
         }
 
         Downloads.setFolder(record.id, folder.absolutePath)
-        val current = record.copy(folderPath = folder.absolutePath)
-        val preparing = if (current.mediaType == MediaType.IMAGE) {
-            "Preparing photos…"
-        } else {
-            "Preparing video…"
-        }
+        current = current.copy(folderPath = folder.absolutePath)
         Downloads.setStatus(record.id, DownloadStatus.PROBING)
 
         setForeground(
@@ -97,7 +184,7 @@ class DownloadQueueWorker(
                 Notifications.foreground(
                     applicationContext,
                     current,
-                    preparing,
+                    "Connecting…",
                     0,
                     true
                 )
@@ -121,7 +208,9 @@ class DownloadQueueWorker(
                         applicationContext,
                         current,
                         if (progress <= 0) {
-                            preparing
+                            "Connecting…"
+                        } else if (progress >= 95) {
+                            "Finishing…"
                         } else if (current.mediaType == MediaType.IMAGE) {
                             "Downloading photos… $progress%"
                         } else {

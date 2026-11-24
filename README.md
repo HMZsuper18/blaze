@@ -7,13 +7,17 @@ and Media3 for playback.
 ## Features
 
 - Share links to Blaze from other apps, or paste a link inside the app.
-- Download YouTube/TikTok videos and audio, with optional Arabic/English captions.
+- Download YouTube/TikTok videos and audio, with Arabic/English captions by default.
 - Download Instagram photos, including every image in carousel posts.
 - Read SnapTube downloads directly from `/storage/emulated/0/snaptube/download`
   without creating duplicate copies.
 - Toggle the SnapTube library from the top-right menu.
 - Background download queue with progress notifications, cancel, and retry.
+- Up to two downloads in parallel, with a fast 720p + captions default.
+- Clear progress states: Connecting, Downloading %, and Finishing.
 - Recover interrupted downloads automatically after the app restarts.
+- Native NewPipe Extractor fast path for YouTube metadata and stream discovery.
+- Multi-connection downloads with aria2c when available.
 - Automatic `yt-dlp` updates from the stable release channel.
 - Built-in player with background playback, picture-in-picture, captions,
   lyrics, playlists, and volume boost.
@@ -21,9 +25,24 @@ and Media3 for playback.
   devices or when battery saver is enabled.
 - Collections for Videos, Photos, Music, SnapTube, unfinished playback, and
   user-created groups.
+- Multi-select media with an X clear action and bulk delete.
+- Rotation keeps the current screen state instead of reloading the library.
+- Thumbnails show the full image without cropping, with a fixed card height;
+  music artwork uses a square rounded thumbnail.
 - Thumbnails are cached in app-private storage and are not added to Gallery.
 - Downloaded images are registered with MediaStore and open in the system image
   viewer.
+
+## Performance notes
+
+- YouTube metadata and stream discovery use NewPipe Extractor first.
+- Downloads use a cached probe and `--load-info-json` to avoid a second extraction.
+- aria2c is used for multi-connection transfers when the bundled binary is available.
+- Captions are fetched from the same probe/stream information to avoid the extra
+  request that causes HTTP 429 rate limits.
+- The app allows two downloads to run at once.
+- Network/CDN startup is shown as `Connecting…`; transfer percentage follows the
+  actual byte count, and merge/post-processing is shown as `Finishing…`.
 
 ## Requirements
 
@@ -81,7 +100,7 @@ BT="$ANDROID_HOME/build-tools/37.0.0"
   --ks-key-alias blaze \
   --ks-pass pass:YOUR_PASSWORD \
   --key-pass pass:YOUR_PASSWORD \
-  --out Blaze-1.1-universal-release.apk \
+  --out Blaze-1.2-universal-release.apk \
   Blaze-release-aligned.apk
 ```
 
@@ -118,7 +137,7 @@ file and its captions. The delete confirmation warns about this.
 
 ## Project structure
 
-- `app/src/main/java/com/hamzah/blaze/engine` — `yt-dlp`, probes, Instagram media
+- `app/src/main/java/com/hamzah/blaze/engine` — NewPipe/yt-dlp probes, aria2c, Instagram media
 - `app/src/main/java/com/hamzah/blaze/download` — WorkManager queue and notifications
 - `app/src/main/java/com/hamzah/blaze/playback` — Media3 playback service
 - `app/src/main/java/com/hamzah/blaze/ui` — Compose UI and player

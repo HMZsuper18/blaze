@@ -79,10 +79,6 @@ object CollectionsStore {
         current
     }
 
-    fun all(context: Context): List<MediaCollection> = synchronized(lock) {
-        loadLocked(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
-    }
-
     fun assignments(context: Context): Map<String, String> = synchronized(lock) {
         loadAssignments(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
     }

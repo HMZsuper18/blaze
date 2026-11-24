@@ -91,6 +91,33 @@ object Downloads {
         helper.writableDatabase.update(TABLE, values, "id = ?", arrayOf(id.toString()))
     }
 
+    fun updateProbe(
+        id: Long,
+        title: String,
+        thumbnail: String?,
+        mediaType: MediaType,
+        quality: Int?,
+        captionsWanted: Boolean,
+        captionLang: String?,
+        captionKey: String?,
+        captionAuto: Boolean,
+        warning: String?
+    ) = synchronized(lock) {
+        val values = ContentValues().apply {
+            put("title", title)
+            if (thumbnail.isNullOrBlank()) putNull("thumbnail") else put("thumbnail", thumbnail)
+            put("media_type", mediaType.name)
+            if (quality == null) putNull("quality") else put("quality", quality)
+            put("captions_wanted", if (captionsWanted) 1 else 0)
+            if (captionLang == null) putNull("caption_lang") else put("caption_lang", captionLang)
+            if (captionKey == null) putNull("caption_key") else put("caption_key", captionKey)
+            put("caption_auto", if (captionAuto) 1 else 0)
+            if (warning.isNullOrBlank()) putNull("warning") else put("warning", warning)
+            put("updated_at", System.currentTimeMillis())
+        }
+        helper.writableDatabase.update(TABLE, values, "id = ?", arrayOf(id.toString()))
+    }
+
     fun setFolder(id: Long, folderPath: String) = synchronized(lock) {
         val values = ContentValues().apply {
             put("folder_path", folderPath)

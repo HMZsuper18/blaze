@@ -4,26 +4,17 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.media.MediaScannerConnection
 import android.os.Environment
-import android.os.StatFs
 import android.util.Log
 import com.hamzah.blaze.util.FileNaming
 import com.hamzah.blaze.util.Platform
 import com.hamzah.blaze.util.Storage
 import com.hamzah.blaze.util.ThumbnailStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
 object SnaptubeImporter {
     private const val TAG = "BlazeSnaptube"
     private const val PREFS = "blaze_snaptube"
-    private const val LEDGER = "imported_sources"
-    private const val DISMISSED = "recommendation_dismissed"
-    private const val RUNNING = "import_running"
     private const val SHOW_LIBRARY = "show_direct_library"
 
     private val videoExtensions = setOf("mp4", "mkv", "webm", "3gp", "mov", "m4v")
@@ -38,32 +29,11 @@ object SnaptubeImporter {
     @Volatile
     private var directModePrepared = false
 
-    data class Stats(
-        val available: Boolean,
-        val pendingVideos: Int,
-        val pendingAudio: Int,
-        val pendingCaptions: Int,
-        val totalVideos: Int,
-        val totalAudio: Int,
-        val totalCaptions: Int,
-        val totalBytes: Long
-    ) {
-        val pendingItems: Int get() = pendingVideos + pendingAudio
-        val hasPending: Boolean get() = pendingItems > 0 || pendingCaptions > 0
-    }
-
-    data class SnaptubeMeta(
+    private data class SnaptubeMeta(
         val path: String,
         val title: String,
         val url: String?,
         val cover: String?
-    )
-
-    data class ImportSummary(
-        val videos: Int,
-        val audio: Int,
-        val captions: Int,
-        val failed: Int
     )
 
     private fun sourceRoot(): File =
@@ -74,25 +44,9 @@ object SnaptubeImporter {
     private fun captionDir(): File = File(videoDir(), "subtitle and CC")
     private fun destinationRoot(): File = Storage.root()
 
-    fun stats(context: Context): Stats {
-        val videos = listMedia(videoDir(), videoExtensions)
-        val audio = listMedia(audioDir(), audioExtensions)
-        val captions = listMedia(captionDir(), captionExtensions, recursive = true)
-        return Stats(
-            available = videos.isNotEmpty() || audio.isNotEmpty() || captions.isNotEmpty(),
-            pendingVideos = 0,
-            pendingAudio = 0,
-            pendingCaptions = 0,
-            totalVideos = videos.size,
-            totalAudio = audio.size,
-            totalCaptions = captions.size,
-            totalBytes = 0L
-        )
-    }
-
     fun directItems(context: Context): List<DownloadedMedia> {
         val metas = runCatching {
-            metadata(context).associateBy { it.path }
+            metadata().associateBy { it.path }
         }.getOrDefault(emptyMap())
         val captionGroups = listMedia(captionDir(), captionExtensions, recursive = true)
             .groupBy { it.parentFile?.name.orEmpty() }
@@ -149,6 +103,7 @@ object SnaptubeImporter {
             if (directModePrepared) return
             hideImportedFromGallery(context)
             removeLegacyCopies(context)
+            deduplicateImportedCopies()
             directModePrepared = true
         }
     }
@@ -246,181 +201,6 @@ object SnaptubeImporter {
             .apply()
     }
 
-    fun isDismissed(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(DISMISSED, false)
-
-    fun dismissRecommendation(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(DISMISSED, true).apply()
-    }
-
-    fun isRunning(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(RUNNING, false)
-
-    fun setRunning(context: Context, running: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(RUNNING, running).apply()
-    }
-
-    suspend fun import(
-        context: Context,
-        onProgress: (done: Int, total: Int, label: String) -> Unit
-    ): ImportSummary = withContext(Dispatchers.IO) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val ledger = prefs.getStringSet(LEDGER, emptySet()).orEmpty().toMutableSet()
-        deduplicateImportedCopies()
-        hideImportedFromGallery(context)
-        val videos = listMedia(videoDir(), videoExtensions)
-        val audio = listMedia(audioDir(), audioExtensions)
-        val captionGroups = listMedia(captionDir(), captionExtensions, recursive = true)
-            .groupBy { it.parentFile?.name.orEmpty() }
-            .filterKeys { it.isNotBlank() }
-
-        val pendingVideos = videos.filter { it.absolutePath !in ledger }
-        val pendingAudio = audio.filter { it.absolutePath !in ledger }
-        val pendingCaptions = captionGroups.values.flatten()
-            .filter { it.absolutePath !in ledger }
-        val estimatedBytes = (pendingVideos + pendingAudio + pendingCaptions)
-            .sumOf { it.length() }
-        destinationRoot().mkdirs()
-        val available = runCatching {
-            StatFs(destinationRoot().absolutePath).availableBytes
-        }.getOrDefault(Long.MAX_VALUE)
-        if (available < estimatedBytes + 50L * 1024L * 1024L) {
-            throw IllegalStateException("Not enough free storage for the Snaptube import")
-        }
-
-        val sourceMeta = metadata(context).associateBy { it.path }
-        val targets = mutableMapOf<String, File>()
-        var copiedVideos = 0
-        var copiedAudio = 0
-        var copiedCaptions = 0
-        var failed = 0
-        var done = 0
-        val total = videos.size + audio.size + captionGroups.size
-
-        for (source in videos) {
-            currentCoroutineContext().ensureActive()
-            val base = source.nameWithoutExtension
-            try {
-                val existing = findExistingFor(source)
-                if (source.absolutePath in ledger && existing != null) {
-                    targets[base] = existing
-                    done++
-                    onProgress(done, total, "Skipping ${source.name}")
-                    continue
-                }
-                if (existing != null) {
-                    targets[base] = existing
-                    ledger += source.absolutePath
-                    done++
-                    onProgress(done, total, "Skipping ${source.name}")
-                    continue
-                }
-
-                val target = FileNaming.uniqueFolder(
-                    destinationRoot(),
-                    Platform.SNAPTUBE,
-                    titleFromBase(base)
-                )
-                target.mkdirs()
-                val output = File(target, "video.${source.extension.lowercase()}")
-                copyFile(source, output)
-                val meta = sourceMeta[source.absolutePath]
-                if (meta != null) {
-                    ThumbnailStore.ensure(target, meta.cover, meta.url)
-                    writeImportedMetadata(target, meta, source)
-                }
-                ledger += source.absolutePath
-                persistLedger(prefs, ledger)
-                targets[base] = target
-                copiedVideos++
-                done++
-                onProgress(done, total, "Copying ${source.name}")
-            } catch (error: Throwable) {
-                failed++
-                done++
-                onProgress(done, total, "Skipped ${source.name}")
-            }
-        }
-
-        for (source in audio) {
-            currentCoroutineContext().ensureActive()
-            val base = source.nameWithoutExtension
-            try {
-                val existing = findExistingFor(source)
-                if (source.absolutePath in ledger && existing != null) {
-                    done++
-                    onProgress(done, total, "Skipping ${source.name}")
-                    continue
-                }
-                if (existing != null) {
-                    ledger += source.absolutePath
-                    done++
-                    onProgress(done, total, "Skipping ${source.name}")
-                    continue
-                }
-                val target = FileNaming.uniqueFolder(
-                    destinationRoot(),
-                    Platform.SNAPTUBE,
-                    titleFromBase(base)
-                )
-                target.mkdirs()
-                val output = File(target, "audio.${source.extension.lowercase()}")
-                copyFile(source, output)
-                val meta = sourceMeta[source.absolutePath]
-                if (meta != null) {
-                    ThumbnailStore.ensure(target, meta.cover, meta.url)
-                    writeImportedMetadata(target, meta, source)
-                }
-                ledger += source.absolutePath
-                persistLedger(prefs, ledger)
-                copiedAudio++
-                done++
-                onProgress(done, total, "Copying ${source.name}")
-            } catch (error: Throwable) {
-                failed++
-                done++
-                onProgress(done, total, "Skipped ${source.name}")
-            }
-        }
-
-        for ((base, files) in captionGroups) {
-            currentCoroutineContext().ensureActive()
-            try {
-                val target = targets[base] ?: findExistingTarget(base)
-                val alreadyHasCaptions = target != null && (
-                    File(target, "captions.srt").exists() ||
-                        File(target, "captions.vtt").exists()
-                    )
-                if (target != null && !alreadyHasCaptions) {
-                    val chosen = chooseCaption(files)
-                    if (chosen != null) {
-                        val output = File(
-                            target,
-                            if (chosen.extension.equals("srt", true)) "captions.srt" else "captions.vtt"
-                        )
-                        copyFile(chosen, output)
-                        copiedCaptions++
-                    }
-                }
-            } catch (error: Throwable) {
-                failed++
-            } finally {
-                files.forEach { ledger += it.absolutePath }
-                persistLedger(prefs, ledger)
-                done++
-                onProgress(done, total, "Captions processed")
-            }
-        }
-
-        prefs.edit().putStringSet(LEDGER, ledger).apply()
-        hideImportedFromGallery(context)
-        ImportSummary(copiedVideos, copiedAudio, copiedCaptions, failed)
-    }
-
     private fun hideImportedFromGallery(context: Context) {
         val root = File(destinationRoot(), Platform.SNAPTUBE.folder)
         root.mkdirs()
@@ -439,55 +219,6 @@ object SnaptubeImporter {
                 )
             }
         }
-
-    }
-
-    private fun listMedia(dir: File, extensions: Set<String>, recursive: Boolean = false): List<File> {
-        if (!dir.isDirectory) return emptyList()
-        val files = if (recursive) {
-            dir.walkTopDown().filter { it.isFile }.toList()
-        } else {
-            dir.listFiles()?.filter { it.isFile }.orEmpty()
-        }
-        return files
-            .filter { !it.name.startsWith(".") && it.extension.lowercase() in extensions }
-            .filter { it.length() > 0 }
-            .sortedBy { it.name.lowercase() }
-    }
-
-    private fun titleFromBase(base: String): String {
-        return FileNaming.sanitizeTitle(base.replace(qualitySuffix, ""))
-    }
-
-    private fun findExistingFor(source: File): File? {
-        findExistingTarget(source.nameWithoutExtension)?.let { return it }
-        val root = File(destinationRoot(), Platform.SNAPTUBE.folder)
-        if (!root.isDirectory) return null
-        val size = source.length()
-        if (size <= 0L) return null
-        val extension = source.extension.lowercase()
-        return root.listFiles()?.firstOrNull { folder ->
-            folder.isDirectory && folder.listFiles()?.any { file ->
-                file.isFile &&
-                    file.extension.lowercase() == extension &&
-                    file.length() == size
-            } == true
-        }
-    }
-
-    private fun findExistingTarget(base: String): File? {
-        val title = titleFromBase(base)
-        val root = File(destinationRoot(), Platform.SNAPTUBE.folder)
-        if (!root.isDirectory) return null
-        val exact = File(root, title)
-        if (hasMedia(exact)) return exact
-        return root.listFiles()
-            ?.filter {
-                it.isDirectory &&
-                    (it.name == title || it.name.startsWith("$title (")) &&
-                    hasMedia(it)
-            }
-            ?.minByOrNull { it.name }
     }
 
     private fun deduplicateImportedCopies(): Int {
@@ -541,18 +272,24 @@ object SnaptubeImporter {
             ?: files.firstOrNull { it.extension.lowercase() in (videoExtensions + audioExtensions) }
     }
 
-    private fun hasMedia(folder: File): Boolean {
-        if (!folder.isDirectory) return false
-        return folder.listFiles()?.any { file ->
-            file.isFile && (
-                file.extension.lowercase() in videoExtensions ||
-                    file.extension.lowercase() in audioExtensions ||
-                    file.extension.lowercase() in captionExtensions
-                )
-        } == true
+    private fun listMedia(dir: File, extensions: Set<String>, recursive: Boolean = false): List<File> {
+        if (!dir.isDirectory) return emptyList()
+        val files = if (recursive) {
+            dir.walkTopDown().filter { it.isFile }.toList()
+        } else {
+            dir.listFiles()?.filter { it.isFile }.orEmpty()
+        }
+        return files
+            .filter { !it.name.startsWith(".") && it.extension.lowercase() in extensions }
+            .filter { it.length() > 0 }
+            .sortedBy { it.name.lowercase() }
     }
 
-    fun metadata(context: Context): List<SnaptubeMeta> {
+    private fun titleFromBase(base: String): String {
+        return FileNaming.sanitizeTitle(base.replace(qualitySuffix, ""))
+    }
+
+    private fun metadata(): List<SnaptubeMeta> {
         val dbFile = File(sourceRoot().parentFile, "db/app_database.db")
         if (!dbFile.isFile) return emptyList()
         return runCatching {
@@ -587,43 +324,6 @@ object SnaptubeImporter {
         }.getOrDefault(emptyList())
     }
 
-    fun backfillThumbnails(context: Context) {
-        prepareDirectMode(context)
-        deduplicateImportedCopies()
-        val index = metadata(context)
-            .associateBy { titleFromBase(File(it.path).nameWithoutExtension) }
-        if (index.isEmpty()) return
-        val root = File(destinationRoot(), Platform.SNAPTUBE.folder)
-        if (!root.isDirectory) return
-        root.listFiles()?.forEach { folder ->
-            if (!folder.isDirectory) return@forEach
-            if (ThumbnailStore.find(folder) != null) return@forEach
-            val key = folder.name.replace(Regex("""\s\(\d+\)$"""), "")
-            val meta = index[key] ?: return@forEach
-            if (!meta.cover.isNullOrBlank()) {
-                ThumbnailStore.ensure(folder, meta.cover, meta.url)
-                val main = folder.listFiles()?.firstOrNull {
-                    it.isFile && it.extension.lowercase() in (videoExtensions + audioExtensions)
-                }
-                if (main != null) writeImportedMetadata(folder, meta, main)
-            }
-        }
-    }
-
-    private fun writeImportedMetadata(folder: File, meta: SnaptubeMeta, source: File) {
-        runCatching {
-            val mediaType = if (source.extension.lowercase() in videoExtensions) "VIDEO" else "AUDIO"
-            val json = JSONObject().apply {
-                put("title", meta.title)
-                put("url", meta.url ?: JSONObject.NULL)
-                put("platform", Platform.SNAPTUBE.folder)
-                put("thumbnail", meta.cover ?: JSONObject.NULL)
-                put("mediaType", mediaType)
-            }
-            File(folder, "metadata.json").writeText(json.toString(2))
-        }
-    }
-
     private fun chooseCaption(files: List<File>): File? {
         val sorted = files.sortedWith(
             compareBy<File>(
@@ -638,38 +338,5 @@ object SnaptubeImporter {
             )
         )
         return sorted.firstOrNull()
-    }
-
-    private fun persistLedger(
-        prefs: android.content.SharedPreferences,
-        ledger: Set<String>
-    ) {
-        prefs.edit().putStringSet(LEDGER, ledger.toSet()).apply()
-    }
-
-    private suspend fun copyFile(source: File, target: File) {
-        target.parentFile?.mkdirs()
-        val part = File(target.parentFile, target.name + ".part")
-        try {
-            source.inputStream().use { input ->
-                part.outputStream().use { output ->
-                    val buffer = ByteArray(1024 * 1024)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
-                    }
-                }
-            }
-            if (target.exists()) target.delete()
-            if (!part.renameTo(target)) {
-                part.copyTo(target, overwrite = true)
-                part.delete()
-            }
-            target.setLastModified(source.lastModified())
-        } finally {
-            part.delete()
-        }
     }
 }

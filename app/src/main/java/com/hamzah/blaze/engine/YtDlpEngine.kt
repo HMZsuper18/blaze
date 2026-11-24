@@ -11,6 +11,7 @@ import com.hamzah.blaze.util.FileNaming
 import com.hamzah.blaze.util.Platform
 import com.hamzah.blaze.util.Storage
 import com.hamzah.blaze.util.ThumbnailStore
+import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -46,16 +47,17 @@ object YtDlpEngine {
     private val lock = Mutex()
     private val activeOperations = AtomicInteger(0)
     private val updateRunning = MutableStateFlow(false)
+    private val probeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private const val PROBE_CACHE_MS = 10L * 60L * 1000L
 
     @Volatile
     private var initialized = false
 
     @Volatile
-    var version: String? = null
-        private set
+    private var aria2cReady = false
 
     @Volatile
-    var lastError: String? = null
+    var version: String? = null
         private set
 
     suspend fun ensureReady(context: Context, forceReinstall: Boolean = false) = withContext(Dispatchers.IO) {
@@ -64,6 +66,10 @@ object YtDlpEngine {
             if (!initialized) {
                 Log.d(TAG, "Initializing bundled Python runtime")
                 FFmpeg.getInstance().init(appContext)
+                runCatching {
+                    Aria2c.getInstance().init(appContext)
+                    aria2cReady = true
+                }
                 YoutubeDL.getInstance().init(appContext)
                 initialized = true
             }
@@ -78,7 +84,6 @@ object YtDlpEngine {
             val assetVersion = context.assets.open(ASSET_VERSION).bufferedReader().use { it.readText().trim() }
             if (!force && prefs.getString(BUNDLED_HASH, null) == assetHash) {
                 version = currentVersion(context) ?: assetVersion
-                lastError = null
                 return
             }
 
@@ -93,10 +98,8 @@ object YtDlpEngine {
                 target.outputStream().use { output -> input.copyTo(output) }
             }
             prefs.edit().putString(BUNDLED_HASH, assetHash).apply()
-            lastError = null
         } catch (error: Throwable) {
             Log.e(TAG, "Could not install bundled engine", error)
-            lastError = friendlyError(error)
             version = currentVersion(context)
         }
     }
@@ -128,7 +131,6 @@ object YtDlpEngine {
                 YoutubeDL.UpdateChannel.STABLE
             )
             version = currentVersion(context) ?: version
-            lastError = null
             prefs.edit()
                 .putLong(LAST_UPDATE_CHECK, System.currentTimeMillis())
                 .putBoolean(LAST_UPDATE_OK, true)
@@ -174,6 +176,12 @@ object YtDlpEngine {
         url: String,
         platform: Platform?
     ): MediaProbe {
+        if (platform == Platform.YOUTUBE) {
+            NewPipeEngine.probe(url)?.let { native ->
+                probeCache[url] = native.infoJson to System.currentTimeMillis()
+                return native.probe
+            }
+        }
         if (platform == Platform.INSTAGRAM) {
             InstagramMedia.probe(url)?.let { post ->
                 return MediaProbe(
@@ -200,6 +208,7 @@ object YtDlpEngine {
             addOption("--ignore-config")
             addOption("--no-warnings")
             addOption("--socket-timeout", "25")
+            addOption("--no-check-formats")
         }
         val processId = "probe-${System.nanoTime()}"
         val watchdog = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
@@ -210,6 +219,7 @@ object YtDlpEngine {
         return try {
             val response = YoutubeDL.getInstance().execute(request, processId, null)
             val probe = MediaProbeParser.parse(response.out)
+            probeCache[url] = response.out to System.currentTimeMillis()
             Log.d(TAG, "Probe done: ${probe.videoHeights.size} qualities, ${probe.captionLanguages} captions")
             probe
         } catch (error: Throwable) {
@@ -273,6 +283,8 @@ object YtDlpEngine {
         val processId = "blaze-${record.id}"
         var warning = record.warning?.takeIf { it.isNotBlank() }
 
+        var cachedInfo = cachedProbeFile(record.url, temp)
+
         if (record.mediaType == MediaType.IMAGE) {
             return try {
                 val imageSet = InstagramMedia.downloadImages(record.url, temp) { percent ->
@@ -318,32 +330,79 @@ object YtDlpEngine {
             }
         }
 
+        val expectedBytes = expectedDownloadBytes(cachedInfo, record.quality)
+        val lastReported = AtomicInteger(0)
+        val reportProgress: (Int) -> Unit = { value ->
+            val previous = lastReported.getAndUpdate { current -> maxOf(current, value) }
+            if (value > previous) onProgress(value)
+        }
+
         ensureReady(context)
         return try {
-            val mainFile = if (record.mediaType == MediaType.VIDEO) {
-                downloadVideo(record, processId, temp, onProgress)
-            } else {
-                downloadAudio(record, processId, temp, onProgress)
+            val mainFile = kotlinx.coroutines.coroutineScope {
+                val monitor = if (expectedBytes != null) {
+                    launch(Dispatchers.IO) {
+                        while (true) {
+                            val downloaded = temp.walkTopDown()
+                                .filter { it.isFile }
+                                .sumOf { it.length() }
+                            val percent = ((downloaded * 95L) / expectedBytes)
+                                .toInt()
+                                .coerceIn(1, 95)
+                            reportProgress(percent)
+                            kotlinx.coroutines.delay(500)
+                        }
+                    }
+                } else {
+                    null
+                }
+                try {
+                    try {
+                        if (record.mediaType == MediaType.VIDEO) {
+                            downloadVideo(record, processId, temp, cachedInfo, reportProgress)
+                        } else {
+                            downloadAudio(record, processId, temp, cachedInfo, reportProgress)
+                        }
+                    } catch (error: Throwable) {
+                        if (cachedInfo == null || error is YoutubeDL.CanceledException) throw error
+                        Log.w(TAG, "Cached probe failed; retrying with a fresh extraction", error)
+                        temp.deleteRecursively()
+                        temp.mkdirs()
+                        cachedInfo = null
+                        if (record.mediaType == MediaType.VIDEO) {
+                            downloadVideo(record, processId, temp, null, reportProgress)
+                        } else {
+                            downloadAudio(record, processId, temp, null, reportProgress)
+                        }
+                    }
+                } finally {
+                    monitor?.cancel()
+                }
             }
 
-            onProgress(95)
+            reportProgress(95)
             val captionsFile = if (
                 record.captionsWanted &&
                 record.platform == Platform.YOUTUBE &&
                 !record.captionKey.isNullOrBlank()
             ) {
-                try {
-                    downloadCaptions(record, processId, temp) { percent ->
-                        onProgress(95 + (percent * 5 / 100).coerceIn(0, 5))
+                val bundled = findCaptionFile(temp)
+                if (bundled != null) {
+                    bundled
+                } else {
+                    try {
+                        downloadCaptionsWithRetry(record, processId, temp, cachedInfo) { percent ->
+                            reportProgress(95 + (percent * 5 / 100).coerceIn(0, 5))
+                        }
+                    } catch (canceled: YoutubeDL.CanceledException) {
+                        throw canceled
+                    } catch (error: Throwable) {
+                        warning = appendWarning(
+                            warning,
+                            "Media downloaded, but captions were unavailable: ${friendlyError(error)}"
+                        )
+                        null
                     }
-                } catch (canceled: YoutubeDL.CanceledException) {
-                    throw canceled
-                } catch (error: Throwable) {
-                    warning = appendWarning(
-                        warning,
-                        "Media downloaded, but captions were unavailable: ${friendlyError(error)}"
-                    )
-                    null
                 }
             } else {
                 null
@@ -399,9 +458,11 @@ object YtDlpEngine {
         record: DownloadRecord,
         processId: String,
         temp: File,
+        infoFile: File?,
         onProgress: (Int) -> Unit
     ): File {
         val request = YoutubeDLRequest(record.url).apply {
+            infoFile?.let { addOption("--load-info-json", it.absolutePath) }
             addOption("--no-playlist")
             addOption("--ignore-config")
             addOption("--no-mtime")
@@ -409,13 +470,30 @@ object YtDlpEngine {
             addOption("--no-warnings")
             addOption("--retries", "3")
             addOption("--fragment-retries", "3")
-            addOption("--concurrent-fragments", "4")
+            addOption("--concurrent-fragments", "8")
             addOption("--merge-output-format", "mp4")
-            addOption("--remux-video", "mp4")
+            addOption("--no-check-formats")
+            if (
+                record.captionsWanted &&
+                record.platform == Platform.YOUTUBE &&
+                !record.captionKey.isNullOrBlank()
+            ) {
+                addOption("--ignore-errors")
+                addOption("--sub-langs", record.captionKey)
+                addOption("--sub-format", "srt/best")
+                addOption("--convert-subs", "srt")
+                if (record.captionAuto) addOption("--write-auto-subs") else addOption("--write-subs")
+            }
             addOption("-f", videoFormat(record.quality))
             addOption("-o", File(temp, "video.%(ext)s").absolutePath)
+            if (aria2cReady) {
+                addOption("--downloader", "libaria2c.so")
+                addOption(
+                    "--downloader-args",
+                    "libaria2c.so:-x16 -s16 -k1M --file-allocation=none --console-log-level=warn --summary-interval=1"
+                )
+            }
         }
-
         Log.d(TAG, "Video request started")
         var lastProgress = -1
         YoutubeDL.getInstance().execute(request, processId) { progress, _, _ ->
@@ -430,7 +508,12 @@ object YtDlpEngine {
 
         Log.d(TAG, "Video request finished")
         val file = temp.listFiles()
-            ?.filter { it.isFile && it.name.startsWith("video.") && !it.name.endsWith(".part") }
+            ?.filter {
+                it.isFile &&
+                    it.name.startsWith("video.") &&
+                    it.extension.equals("mp4", ignoreCase = true) &&
+                    !it.name.endsWith(".part")
+            }
             ?.maxByOrNull { it.length() }
             ?: throw IllegalStateException("Download finished but no video file was produced")
         if (!file.name.endsWith(".mp4")) {
@@ -443,9 +526,11 @@ object YtDlpEngine {
         record: DownloadRecord,
         processId: String,
         temp: File,
+        infoFile: File?,
         onProgress: (Int) -> Unit
     ): File {
         val request = YoutubeDLRequest(record.url).apply {
+            infoFile?.let { addOption("--load-info-json", it.absolutePath) }
             addOption("--no-playlist")
             addOption("--ignore-config")
             addOption("--no-mtime")
@@ -457,6 +542,13 @@ object YtDlpEngine {
             addOption("--audio-format", "m4a")
             addOption("--audio-quality", "0")
             addOption("-o", File(temp, "audio.%(ext)s").absolutePath)
+            if (aria2cReady) {
+                addOption("--downloader", "libaria2c.so")
+                addOption(
+                    "--downloader-args",
+                    "libaria2c.so:-x16 -s16 -k1M --file-allocation=none --console-log-level=warn --summary-interval=1"
+                )
+            }
         }
 
         var lastProgress = -1
@@ -480,13 +572,100 @@ object YtDlpEngine {
         return file
     }
 
+    private fun expectedDownloadBytes(infoFile: File?, quality: Int?): Long? {
+        val text = infoFile?.takeIf { it.isFile }?.readText() ?: return null
+        val formats = runCatching { JSONObject(text).optJSONArray("formats") }
+            .getOrNull()
+            ?: return null
+        val cap = (quality ?: 720).coerceIn(144, 1080)
+        var video: JSONObject? = null
+        var videoScore = -1L
+        var audio: JSONObject? = null
+        var audioScore = -1L
+        for (index in 0 until formats.length()) {
+            val format = formats.optJSONObject(index) ?: continue
+            val size = format.optLong("filesize", 0L)
+            if (size <= 0L) continue
+            val vcodec = format.optString("vcodec", "none")
+            val acodec = format.optString("acodec", "none")
+            if (vcodec != "none" && vcodec.isNotBlank()) {
+                val height = format.optInt("height", 0)
+                if (height in 1..cap) {
+                    val score = height.toLong() * 10_000_000L +
+                        (if (vcodec.startsWith("avc1")) 1_000_000L else 0L) +
+                        format.optLong("tbr", 0L) * 1_000L
+                    if (score > videoScore) {
+                        video = format
+                        videoScore = score
+                    }
+                }
+            } else if (vcodec == "none" && acodec != "none") {
+                val score = format.optLong("abr", 0L) * 1_000L +
+                    if (acodec.startsWith("mp4a")) 1_000_000L else 0L
+                if (score > audioScore) {
+                    audio = format
+                    audioScore = score
+                }
+            }
+        }
+        val videoSize = video?.optLong("filesize", 0L) ?: 0L
+        val audioSize = audio?.optLong("filesize", 0L) ?: 0L
+        val total = videoSize + audioSize
+        return total.takeIf { it > 0L }
+    }
+
+    private fun cachedProbeFile(url: String, temp: File): File? {
+        val cached = probeCache[url]
+            ?.takeIf { System.currentTimeMillis() - it.second <= PROBE_CACHE_MS }
+            ?.first
+            ?: return null
+        val file = File(temp, "probe.info.json")
+        return runCatching {
+            file.writeText(cached)
+            file
+        }.getOrNull()
+    }
+
+    private fun findCaptionFile(folder: File): File? {
+        return folder.listFiles()
+            ?.filter {
+                it.isFile &&
+                    it.extension.equals("srt", ignoreCase = true) &&
+                    it.length() > 0
+            }
+            ?.maxByOrNull { it.length() }
+    }
+
+    private fun downloadCaptionsWithRetry(
+        record: DownloadRecord,
+        processId: String,
+        temp: File,
+        infoFile: File?,
+        onProgress: (Int) -> Unit
+    ): File {
+        var lastError: Throwable? = null
+        for (attempt in 0 until 3) {
+            try {
+                return downloadCaptions(record, processId, temp, infoFile, onProgress)
+            } catch (canceled: YoutubeDL.CanceledException) {
+                throw canceled
+            } catch (error: Throwable) {
+                lastError = error
+                if (attempt < 2) Thread.sleep(2_000L * (attempt + 1))
+            }
+        }
+        throw lastError ?: IllegalStateException("Captions could not be downloaded")
+    }
+
     private fun downloadCaptions(
         record: DownloadRecord,
         processId: String,
         temp: File,
+        infoFile: File?,
         onProgress: (Int) -> Unit
     ): File {
         val request = YoutubeDLRequest(record.url).apply {
+            infoFile?.let { addOption("--load-info-json", it.absolutePath) }
             addOption("--skip-download")
             addOption("--no-playlist")
             addOption("--ignore-config")
@@ -495,10 +674,21 @@ object YtDlpEngine {
             addOption("--sub-langs", record.captionKey.orEmpty())
             addOption("--sub-format", "srt/best")
             addOption("--convert-subs", "srt")
+            addOption("--retry-sleep", "2")
+            addOption("--extractor-retries", "3")
+            addOption("--sleep-subtitles", "1")
+            addOption("--no-check-formats")
             if (record.captionAuto) addOption("--write-auto-subs") else addOption("--write-subs")
             addOption("-o", File(temp, "captions.%(ext)s").absolutePath)
         }
 
+        temp.listFiles()
+            ?.filter {
+                it.isFile &&
+                    it.name.startsWith("captions") &&
+                    it.extension.equals("srt", ignoreCase = true)
+            }
+            ?.forEach { it.delete() }
         Log.d(TAG, "Caption request started (${record.captionKey})")
         var lastProgress = -1
         YoutubeDL.getInstance().execute(request, processId) { progress, _, _ ->
