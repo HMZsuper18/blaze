@@ -13,7 +13,7 @@ and Media3 for playback.
   without creating duplicate copies.
 - Toggle the SnapTube library from the top-right menu.
 - Background download queue with progress notifications, cancel, and retry.
-- Up to two downloads in parallel, with a fast 720p + captions default.
+- Up to five downloads in parallel, with a fast 720p + captions default.
 - Clear progress states: Connecting, Downloading %, and Finishing.
 - Recover interrupted downloads automatically after the app restarts.
 - Native NewPipe Extractor fast path for YouTube metadata and stream discovery.
@@ -40,15 +40,16 @@ and Media3 for playback.
 - aria2c is used for multi-connection transfers when the bundled binary is available.
 - Captions are fetched from the same probe/stream information to avoid the extra
   request that causes HTTP 429 rate limits.
-- The app allows two downloads to run at once.
+- The app allows five downloads to run at once.
 - Network/CDN startup is shown as `Connecting…`; transfer percentage follows the
   actual byte count, and merge/post-processing is shown as `Finishing…`.
 
 ## Requirements
 
-- Android 10 or newer (`minSdk 29`)
+- Android 7.0 or newer (`minSdk 24`)
 - ARM device (`arm64-v8a` or `armeabi-v7a`)
-- Storage access ("All files access") to write into the Blaze folder and read
+- Storage access (Android 11+: "All files access"; Android 7–10: storage
+  permission) to write into the Blaze folder and read
   the SnapTube library
 - Notification permission on Android 13+
 
@@ -80,32 +81,32 @@ The debug APK is written to:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-To build an unsigned release APK:
+To build a signed release APK, create a gitignored `keystore.properties` in the
+project root:
+
+```properties
+storeFile=/absolute/path/to/release.jks
+storePassword=YOUR_PASSWORD
+keyAlias=blaze
+keyPassword=YOUR_PASSWORD
+```
+
+Then build:
 
 ```bash
 ./gradlew :app:assembleRelease
 ```
 
-Then align and sign it with a private release key:
+The signing config enables v1, v2, and v3 signatures so the APK installs on
+Android 7.0 and newer. The signed APK is written to:
 
-```bash
-BT="$ANDROID_HOME/build-tools/37.0.0"
-
-"$BT/zipalign" -p -f 4 \
-  app/build/outputs/apk/release/app-release-unsigned.apk \
-  Blaze-release-aligned.apk
-
-"$BT/apksigner" sign \
-  --ks /path/to/release.jks \
-  --ks-key-alias blaze \
-  --ks-pass pass:YOUR_PASSWORD \
-  --key-pass pass:YOUR_PASSWORD \
-  --out Blaze-1.2-universal-release.apk \
-  Blaze-release-aligned.apk
+```text
+app/build/outputs/apk/release/app-release.apk
 ```
 
 Do not commit signing keys or passwords. The repository `.gitignore` excludes
-APK/AAB files, keystores, build outputs, and `local.properties`.
+APK/AAB files, keystores, `keystore.properties`, build outputs, and
+`local.properties`.
 
 ## Tests and lint
 

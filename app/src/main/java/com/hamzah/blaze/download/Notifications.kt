@@ -24,6 +24,7 @@ object Notifications {
     const val EXTRA_ID = "record_id"
 
     fun createChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
         val downloadChannel = NotificationChannel(
             CHANNEL_DOWNLOADS,
