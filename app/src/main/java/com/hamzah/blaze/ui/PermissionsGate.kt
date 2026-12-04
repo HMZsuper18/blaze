@@ -94,6 +94,12 @@ fun PermissionSetupContent(compact: Boolean, onReady: () -> Unit = {}) {
         mutableStateOf(CriticalPermissions.hasNotifications(context))
     }
 
+    val storageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        storageGranted = Storage.hasAccess(context)
+    }
+
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
@@ -122,7 +128,11 @@ fun PermissionSetupContent(compact: Boolean, onReady: () -> Unit = {}) {
             granted = storageGranted,
             action = "Grant storage",
             onAction = {
-                runCatching { context.startActivity(Storage.accessSettingsIntent(context)) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching { context.startActivity(Storage.accessSettingsIntent(context)) }
+                } else {
+                    storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
             },
             secondary = null
         )

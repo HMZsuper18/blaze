@@ -18,7 +18,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.io.File
 
 private const val TAG = "BlazeWorker"
@@ -38,13 +37,25 @@ class DownloadQueueWorker(
         }
 
         supervisorScope {
-            val semaphore = Semaphore(2)
+            val semaphore = Semaphore(5)
             val jobs = mutableListOf<Job>()
             while (!isStopped) {
-                val queued = Downloads.nextQueued() ?: break
+                if (!semaphore.tryAcquire()) {
+                    kotlinx.coroutines.delay(200)
+                    continue
+                }
+                val queued = Downloads.nextQueued()
+                if (queued == null) {
+                    semaphore.release()
+                    break
+                }
                 Downloads.setStatus(queued.id, DownloadStatus.PROBING)
                 jobs += launch {
-                    semaphore.withPermit { process(queued) }
+                    try {
+                        process(queued)
+                    } finally {
+                        semaphore.release()
+                    }
                 }
             }
             jobs.forEach { it.join() }

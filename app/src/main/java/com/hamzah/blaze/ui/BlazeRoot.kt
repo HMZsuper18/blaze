@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -715,21 +717,27 @@ private fun DownloadsScreen(
     fun playlistFor(item: DownloadedMedia): List<DownloadedMedia> {
         return visibleDownloaded.filter { it.mediaType == item.mediaType }
     }
+    fun playItem(item: DownloadedMedia) {
+        if (selectionMode) onToggleSelected(item) else onPlayDownloaded(item, playlistFor(item))
+    }
     var deleteTarget by remember { mutableStateOf<DownloadedMedia?>(null) }
+    var gridMode by rememberSaveable { mutableStateOf(false) }
 
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(if (gridMode) 2 else 1),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 72.dp, bottom = 128.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (!hasStorage) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 StoragePermissionCard(onGrantAccess)
             }
         }
 
         if (collections.isNotEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 CollectionFilterRow(
                     collections = collections,
                     selected = selectedCollectionId,
@@ -739,7 +747,7 @@ private fun DownloadsScreen(
         }
 
         if (active.isEmpty() && failed.isEmpty() && visibleDownloaded.isEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 if (selectedCollectionId != null) {
                     Text(
                         "No media in this collection.",
@@ -754,10 +762,15 @@ private fun DownloadsScreen(
         }
 
         if (active.isNotEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 SectionHeader("Downloading")
             }
-            items(active, key = { it.id }, contentType = { "download" }) { record ->
+            gridItems(
+                active,
+                key = { it.id },
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = { "download" }
+            ) { record ->
                 DownloadCard(
                     record = record,
                     onCancel = { onCancel(record) },
@@ -770,11 +783,16 @@ private fun DownloadsScreen(
         }
 
         if (failed.isNotEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Spacer(Modifier.height(8.dp))
                 SectionHeader("Failed")
             }
-            items(failed, key = { it.id }, contentType = { "download" }) { record ->
+            gridItems(
+                failed,
+                key = { it.id },
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = { "download" }
+            ) { record ->
                 DownloadCard(
                     record = record,
                     onCancel = { onCancel(record) },
@@ -787,29 +805,38 @@ private fun DownloadsScreen(
         }
 
         if (visibleDownloaded.isNotEmpty()) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Spacer(Modifier.height(8.dp))
-                SectionHeader("Downloaded")
+                SectionHeader("Downloaded") {
+                    TextButton(onClick = { gridMode = !gridMode }) {
+                        Text(if (gridMode) "List" else "Grid")
+                    }
+                }
             }
-            items(
+            gridItems(
                 visibleDownloaded,
                 key = { it.folder.absolutePath },
                 contentType = { "downloaded" }
             ) { item ->
-                DownloadedCard(
-                    item = item,
-                    selected = item.folder.absolutePath in selectedFolders,
-                    onPlay = {
-                        if (selectionMode) {
-                            onToggleSelected(item)
-                        } else {
-                            onPlayDownloaded(item, playlistFor(item))
-                        }
-                    },
-                    onMove = { onToggleSelected(item) },
-                    onOpenFolder = { onOpenDownloadedFolder(item) },
-                    onDelete = { deleteTarget = item }
-                )
+                if (gridMode) {
+                    DownloadedGridCard(
+                        item = item,
+                        selected = item.folder.absolutePath in selectedFolders,
+                        onPlay = { playItem(item) },
+                        onMove = { onToggleSelected(item) },
+                        onOpenFolder = { onOpenDownloadedFolder(item) },
+                        onDelete = { deleteTarget = item }
+                    )
+                } else {
+                    DownloadedCard(
+                        item = item,
+                        selected = item.folder.absolutePath in selectedFolders,
+                        onPlay = { playItem(item) },
+                        onMove = { onToggleSelected(item) },
+                        onOpenFolder = { onOpenDownloadedFolder(item) },
+                        onDelete = { deleteTarget = item }
+                    )
+                }
             }
         }
     }
@@ -1043,13 +1070,19 @@ private fun AddLinkDialog(
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth()
-    )
+private fun SectionHeader(title: String, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        trailing?.invoke()
+    }
 }
 
 @Composable
@@ -1333,8 +1366,100 @@ private fun DownloadedCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaArt(item: DownloadedMedia) {
+private fun DownloadedGridCard(
+    item: DownloadedMedia,
+    selected: Boolean,
+    onPlay: () -> Unit,
+    onMove: () -> Unit,
+    onOpenFolder: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onPlay,
+                onLongClick = onMove
+            ),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        ),
+        shape = MaterialTheme.shapes.large,
+        border = if (selected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        }
+    ) {
+        Column {
+            MediaArt(item, wide = true)
+            Column(Modifier.padding(10.dp)) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    buildString {
+                        append(item.platform.label)
+                        append(" • ")
+                        append(
+                            when (item.mediaType) {
+                                MediaType.VIDEO -> "Video"
+                                MediaType.AUDIO -> "Audio"
+                                MediaType.IMAGE -> "Photos"
+                            }
+                        )
+                        append(" • ")
+                        append(Formatters.bytes(item.size))
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_folder),
+                        description = "Open folder",
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        onClick = onOpenFolder,
+                        size = 32.dp
+                    )
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_delete),
+                        description = "Delete video",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onDelete,
+                        size = 32.dp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaArt(item: DownloadedMedia, wide: Boolean = false) {
     val shape = MaterialTheme.shapes.medium
     var failedModel by remember(item.folder.absolutePath) { mutableStateOf<Any?>(null) }
     val model by produceState<Any?>(
@@ -1355,9 +1480,15 @@ private fun MediaArt(item: DownloadedMedia) {
 
     val progress = item.progress
     Box(
-        modifier = Modifier
-            .width(MediaSlotWidth)
-            .height(MediaSlotHeight),
+        modifier = if (wide) {
+            Modifier
+                .fillMaxWidth()
+                .height(112.dp)
+        } else {
+            Modifier
+                .width(MediaSlotWidth)
+                .height(MediaSlotHeight)
+        },
         contentAlignment = Alignment.Center
     ) {
         if (model != null && !broken) {
@@ -1371,7 +1502,7 @@ private fun MediaArt(item: DownloadedMedia) {
                 },
                 modifier = if (item.mediaType == MediaType.AUDIO) {
                     Modifier
-                        .size(MediaSlotHeight)
+                        .size(if (wide) 112.dp else MediaSlotHeight)
                         .clip(shape)
                 } else {
                     Modifier
@@ -1381,7 +1512,7 @@ private fun MediaArt(item: DownloadedMedia) {
                 onError = { failedModel = model }
             )
         } else if (item.mediaType == MediaType.AUDIO) {
-            AudioBars(item, width = MediaSlotHeight, height = MediaSlotHeight)
+            AudioBars(item, width = if (wide) 112.dp else MediaSlotHeight, height = if (wide) 112.dp else MediaSlotHeight)
         } else {
             Icon(
                 painter = painterResource(R.drawable.ic_play),
