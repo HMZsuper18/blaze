@@ -808,9 +808,11 @@ private fun DownloadsScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Spacer(Modifier.height(8.dp))
                 SectionHeader("Downloaded") {
-                    TextButton(onClick = { gridMode = !gridMode }) {
-                        Text(if (gridMode) "List" else "Grid")
-                    }
+                    ViewModePill(
+                        gridMode = gridMode,
+                        onList = { gridMode = false },
+                        onGrid = { gridMode = true }
+                    )
                 }
             }
             gridItems(
@@ -1082,6 +1084,56 @@ private fun SectionHeader(title: String, trailing: (@Composable () -> Unit)? = n
             modifier = Modifier.weight(1f)
         )
         trailing?.invoke()
+    }
+}
+
+@Composable
+private fun ViewModePill(
+    gridMode: Boolean,
+    onList: () -> Unit,
+    onGrid: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(Modifier.padding(3.dp)) {
+            ViewModeIcon(R.drawable.ic_list, "List view", !gridMode, onList)
+            ViewModeIcon(R.drawable.ic_grid, "Grid view", gridMode, onGrid)
+        }
+    }
+}
+
+@Composable
+private fun ViewModeIcon(
+    icon: Int,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    Color.Transparent
+                }
+            )
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = description,
+            tint = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
