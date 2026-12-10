@@ -808,7 +808,7 @@ private fun DownloadsScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Spacer(Modifier.height(8.dp))
                 SectionHeader("Downloaded") {
-                    ViewModePill(
+                    ViewModeSwitch(
                         gridMode = gridMode,
                         onList = { gridMode = false },
                         onGrid = { gridMode = true }
@@ -1088,51 +1088,42 @@ private fun SectionHeader(title: String, trailing: (@Composable () -> Unit)? = n
 }
 
 @Composable
-private fun ViewModePill(
+private fun ViewModeSwitch(
     gridMode: Boolean,
     onList: () -> Unit,
     onGrid: () -> Unit
 ) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(Modifier.padding(3.dp)) {
-            ViewModeIcon(R.drawable.ic_list, "List view", !gridMode, onList)
-            ViewModeIcon(R.drawable.ic_grid, "Grid view", gridMode, onGrid)
-        }
-    }
-}
-
-@Composable
-private fun ViewModeIcon(
-    icon: Int,
-    description: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    Color.Transparent
-                }
-            )
-    ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = description,
-            tint = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = !gridMode,
+            onClick = onList,
+            label = { Text("List") },
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_list),
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize)
+                )
             },
-            modifier = Modifier.size(18.dp)
+            colors = chipColors
+        )
+        FilterChip(
+            selected = gridMode,
+            onClick = onGrid,
+            label = { Text("Grid") },
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_grid),
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize)
+                )
+            },
+            colors = chipColors
         )
     }
 }
