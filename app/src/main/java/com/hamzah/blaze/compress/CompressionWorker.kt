@@ -50,10 +50,13 @@ class CompressionWorker(
             while (!isStopped) {
                 val pending = MediaCompression.pendingPaths(context)
                 if (pending.isEmpty()) break
-                total = completed + skipped + failed + pending.size
+                val processed = completed + skipped + failed
+                total = processed + pending.size
+                val position = (processed + 1).coerceAtMost(total)
                 val path = pending.first()
                 val file = File(path)
                 if (!file.isFile) {
+                    skipped++
                     MediaCompression.removePending(context, path)
                     continue
                 }
@@ -67,9 +70,10 @@ class CompressionWorker(
                         currentTitle = title,
                         fileProgress = 0,
                         completed = completed,
+                        skipped = skipped,
+                        failed = failed,
                         total = total,
-                        savedBytes = savedBytes,
-                        failed = failed
+                        savedBytes = savedBytes
                     )
                 }
                 if (!started) {
@@ -77,8 +81,8 @@ class CompressionWorker(
                         Notifications.compressionForeground(
                             context = context,
                             title = "Compressing videos",
-                            text = "1 of $total • $title",
-                            progress = 0,
+                            text = "$position of $total • $title",
+                            progress = MediaCompression.state.value.overallProgress,
                             indeterminate = false
                         )
                     )
@@ -87,7 +91,7 @@ class CompressionWorker(
                     Notifications.updateCompressionProgress(
                         context,
                         "Compressing videos",
-                        "${completed + 1} of $total • $title",
+                        "$position of $total • $title",
                         MediaCompression.state.value.overallProgress,
                         false
                     )
@@ -102,7 +106,7 @@ class CompressionWorker(
                         Notifications.updateCompressionProgress(
                             context,
                             "Compressing videos",
-                            "${completed + 1} of $total • $title • $percent%",
+                            "$position of $total • $title • $percent%",
                             state.overallProgress,
                             false
                         )
@@ -124,7 +128,7 @@ class CompressionWorker(
                     is CompressionOutcome.NoSavings -> {
                         skipped++
                         MediaCompression.markSkipped(context, file)
-                        Log.i(TAG, "Kept original, no meaningful savings: ${file.name}")
+                        Log.i(TAG, "Skipped, already efficient: ${file.name}")
                     }
                     is CompressionOutcome.Failed -> {
                         failed++
@@ -132,6 +136,16 @@ class CompressionWorker(
                     }
                 }
                 MediaCompression.removePending(context, path)
+                MediaCompression.updateState {
+                    it.copy(
+                        completed = completed,
+                        skipped = skipped,
+                        failed = failed,
+                        fileProgress = 0,
+                        savedBytes = savedBytes,
+                        total = total
+                    )
+                }
             }
 
             MediaCompression.finishRun(
@@ -143,19 +157,22 @@ class CompressionWorker(
                     savedBytes = savedBytes
                 )
             )
-            if (!isStopped && (completed > 0 || failed > 0)) {
+            if (!isStopped && (completed > 0 || skipped > 0 || failed > 0)) {
                 val summary = buildList {
                     if (completed > 0) {
                         add("Compressed $completed video${if (completed == 1) "" else "s"} • saved ${Formatters.bytes(savedBytes)}")
                     }
-                    if (skipped > 0) add("$skipped already efficient")
+                    if (skipped > 0) add("$skipped already efficient and skipped")
                     if (failed > 0) add("$failed could not be compressed")
                 }.joinToString(" • ")
                 Notifications.compressionFinished(context, summary)
             }
             return Result.success()
         } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (error is kotlinx.coroutines.CancellationException) {
+                MediaCompression.finishRun(null)
+                throw error
+            }
             Log.e(TAG, "Compression queue failed", error)
             MediaCompression.finishRun(null)
             return Result.success()

@@ -14,15 +14,20 @@ data class CompressionUiState(
     val currentTitle: String? = null,
     val fileProgress: Int = 0,
     val completed: Int = 0,
+    val skipped: Int = 0,
+    val failed: Int = 0,
     val total: Int = 0,
-    val savedBytes: Long = 0L,
-    val failed: Int = 0
+    val savedBytes: Long = 0L
 ) {
+    val processed: Int
+        get() = completed + skipped + failed
+
     val overallProgress: Int
         get() {
             if (total <= 0) return 0
-            val current = (completed.coerceAtMost(total) + fileProgress / 100f)
-            return ((current / total) * 100f).roundToInt().coerceIn(0, 100)
+            val finished = processed.coerceAtMost(total)
+            val current = if (finished < total) fileProgress / 100f else 0f
+            return (((finished + current) / total) * 100f).roundToInt().coerceIn(0, 100)
         }
 }
 
@@ -55,6 +60,7 @@ object MediaCompression {
         if (!VideoCompressor.isHevcEncoderAvailable()) return false
         val info = VideoProbe.videoInfo(file) ?: return false
         if (info.isHevc) return false
+        if (!CompressionPlanner.shouldAttempt(info, file.length())) return false
         if (isSkipped(context, file)) return false
         return true
     }
@@ -100,6 +106,19 @@ object MediaCompression {
     internal fun removePending(context: Context, path: String) = synchronized(lock) {
         val current = loadPending(context)
         if (path in current) savePending(context, current.filterNot { it == path })
+    }
+
+    internal fun clearPending(context: Context) = synchronized(lock) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_PENDING)
+            .commit()
+    }
+
+    fun cancel(context: Context) {
+        clearPending(context)
+        CompressionScheduler.cancel(context)
+        finishRun(null)
     }
 
     private fun isSkipped(context: Context, file: File): Boolean = synchronized(lock) {
@@ -160,13 +179,14 @@ object MediaCompression {
     }
 
     internal fun finishRun(summary: CompressionQueueSummary?) {
-        _state.value = if (summary != null && summary.compressed > 0) {
+        _state.value = if (summary != null && (summary.compressed > 0 || summary.skipped > 0 || summary.failed > 0)) {
             CompressionUiState(
                 active = false,
                 completed = summary.compressed,
+                skipped = summary.skipped,
+                failed = summary.failed,
                 total = summary.total,
-                savedBytes = summary.savedBytes,
-                failed = summary.failed
+                savedBytes = summary.savedBytes
             )
         } else {
             CompressionUiState()

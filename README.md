@@ -30,9 +30,12 @@ and Media3 for playback.
   and library thumbnails are sampled in software when the system retriever
   cannot decode them.
 - Automatic HEVC/H.265 video compression after downloads, using the device's
-  hardware encoder at up to 720p to reduce storage use while keeping clips
-  directly playable. A matching item in the three-dot menu compresses existing
-  uncompressed videos in the background, with a progress banner and notification.
+  hardware encoder at up to 720p to reduce storage use quickly while keeping
+  clips directly playable. Videos that are already efficient are skipped
+  instantly instead of being re-encoded, the progress banner advances past
+  skipped clips, and compression can be canceled from the banner or the
+  notification. A matching item in the three-dot menu compresses existing
+  videos in the background.
 - Rounded watched-progress pills on library cards and smooth tab/card/progress
   animations.
 - Player gestures match YouTube: double-tap either side to skip 10 seconds with

@@ -22,4 +22,8 @@ object CompressionScheduler {
             request
         )
     }
+
+    fun cancel(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+    }
 }

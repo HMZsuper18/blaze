@@ -2027,6 +2027,7 @@ private fun FloatingNavPill(
 
 @Composable
 private fun CompressionBanner(state: CompressionUiState) {
+    val context = LocalContext.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -2066,26 +2067,35 @@ private fun CompressionBanner(state: CompressionUiState) {
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                buildString {
-                    append(state.currentTitle ?: "Preparing…")
-                    if (state.total > 0) {
-                        append(" • ")
-                        append(state.completed.coerceAtMost(state.total))
-                        append(" of ")
-                        append(state.total)
-                    }
-                    if (state.savedBytes > 0) {
-                        append(" • saved ")
-                        append(Formatters.bytes(state.savedBytes))
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildString {
+                        append(state.currentTitle ?: "Preparing…")
+                        if (state.total > 0) {
+                            append(" • ")
+                            append((state.processed + 1).coerceAtMost(state.total))
+                            append(" of ")
+                            append(state.total)
+                        }
+                        if (state.savedBytes > 0) {
+                            append(" • saved ")
+                            append(Formatters.bytes(state.savedBytes))
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { MediaCompression.cancel(context) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
         }
     }
 }

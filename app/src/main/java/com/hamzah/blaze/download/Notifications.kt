@@ -24,6 +24,7 @@ object Notifications {
     const val COMPRESSION_PROGRESS_ID = 1002
     const val COMPRESSION_COMPLETE_ID = 1003
     const val ACTION_CANCEL = "com.hamzah.blaze.CANCEL_DOWNLOAD"
+    const val ACTION_CANCEL_COMPRESSION = "com.hamzah.blaze.CANCEL_COMPRESSION"
     const val EXTRA_ID = "record_id"
 
     fun createChannels(context: Context) {
@@ -170,7 +171,20 @@ object Notifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
             .setContentIntent(openApp(context))
+            .addAction(0, "Cancel", compressionCancelAction(context))
             .build()
+    }
+
+    fun compressionCancelAction(context: Context): PendingIntent {
+        val intent = Intent(context, CancelDownloadReceiver::class.java).apply {
+            action = ACTION_CANCEL_COMPRESSION
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            12_345,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     fun compressionFinished(context: Context, summary: String) {

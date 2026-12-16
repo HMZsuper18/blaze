@@ -91,12 +91,33 @@ object VideoCompressor {
         }
 
         val plan = CompressionPlanner.plan(info, originalSize)
+        if (!CompressionPlanner.shouldAttempt(info, originalSize)) {
+            Log.i(TAG, "Skipping ${file.name}: already efficient")
+            return@withContext CompressionOutcome.NoSavings(file.name, originalSize)
+        }
         val output = File(
             file.parentFile ?: return@withContext CompressionOutcome.Failed(file.name, "No folder"),
             ".blaze-hevc-${UUID.randomUUID()}.mp4"
         )
         try {
-            val export = runTransformer(context, file, output, plan, onProgress)
+            val export: Result<Unit> = if (!plan.scaleToShortSide) {
+                val direct = DirectTranscoder.transcode(file, info, output, plan, onProgress)
+                if (direct.isSuccess) {
+                    direct
+                } else {
+                    val error = direct.exceptionOrNull()
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    Log.w(
+                        TAG,
+                        "Fast transcode unavailable for ${file.name}: ${error?.message}; using Media3",
+                        error
+                    )
+                    if (output.exists()) runCatching { output.delete() }
+                    runTransformer(context, file, output, plan, onProgress).map { }
+                }
+            } else {
+                runTransformer(context, file, output, plan, onProgress).map { }
+            }
             if (export.isFailure) {
                 val error = export.exceptionOrNull()
                 Log.w(TAG, "Transform failed for ${file.absolutePath}", error)
@@ -162,7 +183,7 @@ object VideoCompressor {
         val videoSettings = VideoEncoderSettings.Builder()
             .setBitrate(plan.videoBitrate)
             .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            .setiFrameIntervalSeconds(1f)
+            .setiFrameIntervalSeconds(4f)
             .build()
         val audioSettings = AudioEncoderSettings.Builder()
             .setBitrate(plan.audioBitrate)
