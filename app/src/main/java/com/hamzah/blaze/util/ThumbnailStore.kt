@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
+import io.github.anilbeesetti.nextlib.mediainfo.MediaThumbnailRetriever
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -161,30 +162,69 @@ object ThumbnailStore {
             val frame = retriever.getFrameAtTime(
                 (duration / 10).coerceAtLeast(1L) * 1000L,
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-            ) ?: return null
-            val longest = maxOf(frame.width, frame.height).coerceAtLeast(1)
-            val scale = 512f / longest
-            val outputFrame = if (scale < 1f) {
-                Bitmap.createScaledBitmap(
-                    frame,
-                    (frame.width * scale).toInt().coerceAtLeast(1),
-                    (frame.height * scale).toInt().coerceAtLeast(1),
-                    true
-                )
+            )
+            if (frame != null) {
+                saveThumbnailBitmap(folder, frame)
+                    ?: saveFrameWithSoftwareDecoder(folder, video)
             } else {
-                frame
+                saveFrameWithSoftwareDecoder(folder, video)
             }
-            val target = targetFile(folder, "jpg")
-            FileOutputStream(target).use { output ->
-                outputFrame.compress(Bitmap.CompressFormat.JPEG, 85, output)
+        } catch (_: Throwable) {
+            saveFrameWithSoftwareDecoder(folder, video)
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /**
+     * Fallback for devices whose system retriever cannot decode the video
+     * (for example AV1 on Huawei phones). NextLib decodes the frame in
+     * software with FFmpeg so the library still gets a real thumbnail.
+     */
+    private fun saveFrameWithSoftwareDecoder(folder: File, video: File): File? {
+        val retriever = MediaThumbnailRetriever()
+        return try {
+            retriever.setDataSource(video.absolutePath)
+            val duration = retriever.durationMillis
+            val seekUs = if (duration > 0L) {
+                (duration / 10).coerceAtLeast(1L) * 1000L
+            } else {
+                0L
             }
-            if (outputFrame !== frame) outputFrame.recycle()
-            frame.recycle()
-            target.takeIf { it.length() > 0 }
+            val frame = retriever.getFrameAtTime(seekUs)
+                ?: retriever.getFrameAtTime(0L)
+                ?: retriever.getFrameAtIndex(0)
+                ?: return null
+            saveThumbnailBitmap(folder, frame)
         } catch (_: Throwable) {
             null
         } finally {
             runCatching { retriever.release() }
+        }
+    }
+
+    private fun saveThumbnailBitmap(folder: File, frame: Bitmap): File? {
+        val longest = maxOf(frame.width, frame.height).coerceAtLeast(1)
+        val scale = 512f / longest
+        val outputFrame = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                frame,
+                (frame.width * scale).toInt().coerceAtLeast(1),
+                (frame.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            frame
+        }
+        return try {
+            val target = targetFile(folder, "jpg")
+            FileOutputStream(target).use { output ->
+                outputFrame.compress(Bitmap.CompressFormat.JPEG, 85, output)
+            }
+            target.takeIf { it.length() > 0 }
+        } finally {
+            if (outputFrame !== frame) outputFrame.recycle()
+            frame.recycle()
         }
     }
 

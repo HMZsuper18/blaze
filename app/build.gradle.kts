@@ -23,8 +23,8 @@ android {
         applicationId = "com.hamzah.blaze"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.4.2"
+        versionCode = 10
+        versionName = "1.4.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -122,8 +122,8 @@ dependencies {
     // Software FFmpeg/dav1d fallback decoders (AV1, VP9, HEVC, H.264) for devices
     // without hardware support. Blaze is GPLv3, compatible with NextLib's GPLv3.
     implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")
-    // Software frame retriever used by ambient mode to sample AV1/unsupported
-    // video colours on phones whose MediaMetadataRetriever cannot decode them.
+    // Software frame retriever used by ambient mode and library thumbnails to
+    // sample AV1/unsupported video on phones whose system decoder cannot.
     implementation("io.github.anilbeesetti:nextlib-mediainfo:1.11.1-0.19.0")
 
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")

@@ -26,7 +26,9 @@ and Media3 for playback.
   picture details or moving shapes), and disables itself on low-end devices or
   when battery saver is enabled. See [docs/ambience-mode.md](docs/ambience-mode.md).
 - Software AV1/FFmpeg decoder fallback (NextLib/dav1d) so videos that a phone's
-  hardware cannot decode still play picture and sound instead of a black screen.
+  hardware cannot decode still play picture and sound instead of a black screen,
+  and library thumbnails are sampled in software when the system retriever
+  cannot decode them.
 - Tajawal font for Arabic and English interface text.
 - Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork
   surface, Slider, IconToggleButtons, FilledIconButton transport controls and
