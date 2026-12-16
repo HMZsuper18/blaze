@@ -23,8 +23,8 @@ android {
         applicationId = "com.hamzah.blaze"
         minSdk = 24
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.4.4"
+        versionCode = 12
+        versionName = "1.4.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -119,6 +119,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.media3:media3-transformer:1.11.1")
+    implementation("androidx.media3:media3-effect:1.11.1")
     // Software FFmpeg/dav1d fallback decoders (AV1, VP9, HEVC, H.264) for devices
     // without hardware support. Blaze is GPLv3, compatible with NextLib's GPLv3.
     implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")

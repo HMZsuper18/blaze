@@ -18,8 +18,11 @@ import java.io.File
 
 object Notifications {
     const val CHANNEL_DOWNLOADS = "downloads"
+    const val CHANNEL_COMPRESSION = "compression"
     const val CHANNEL_COMPLETE = "complete"
     const val PROGRESS_ID = 1001
+    const val COMPRESSION_PROGRESS_ID = 1002
+    const val COMPRESSION_COMPLETE_ID = 1003
     const val ACTION_CANCEL = "com.hamzah.blaze.CANCEL_DOWNLOAD"
     const val EXTRA_ID = "record_id"
 
@@ -41,7 +44,16 @@ object Notifications {
         ).apply {
             description = context.getString(R.string.channel_complete_description)
         }
+        val compressionChannel = NotificationChannel(
+            CHANNEL_COMPRESSION,
+            context.getString(R.string.channel_compression),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = context.getString(R.string.channel_compression_description)
+            setShowBadge(false)
+        }
         manager.createNotificationChannel(downloadChannel)
+        manager.createNotificationChannel(compressionChannel)
         manager.createNotificationChannel(completeChannel)
     }
 
@@ -85,6 +97,97 @@ object Notifications {
             .setContentIntent(openApp(context))
             .addAction(0, "Cancel", cancelAction(context, recordId))
             .build()
+    }
+
+    fun downloadPlaceholderForeground(context: Context): ForegroundInfo {
+        val notification = progressNotification(
+            context = context,
+            recordId = 0L,
+            title = context.getString(R.string.app_name),
+            text = "Preparing download…",
+            progress = 0,
+            indeterminate = true
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                PROGRESS_ID,
+                notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(PROGRESS_ID, notification)
+        }
+    }
+
+    fun compressionForeground(
+        context: Context,
+        title: String,
+        text: String,
+        progress: Int,
+        indeterminate: Boolean
+    ): ForegroundInfo {
+        val notification = compressionNotification(context, title, text, progress, indeterminate)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                COMPRESSION_PROGRESS_ID,
+                notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(COMPRESSION_PROGRESS_ID, notification)
+        }
+    }
+
+    fun updateCompressionProgress(
+        context: Context,
+        title: String,
+        text: String,
+        progress: Int,
+        indeterminate: Boolean
+    ) {
+        notifySafely(
+            context,
+            COMPRESSION_PROGRESS_ID,
+            compressionNotification(context, title, text, progress, indeterminate)
+        )
+    }
+
+    private fun compressionNotification(
+        context: Context,
+        title: String,
+        text: String,
+        progress: Int,
+        indeterminate: Boolean
+    ): Notification {
+        return NotificationCompat.Builder(context, CHANNEL_COMPRESSION)
+            .setSmallIcon(R.drawable.ic_stat_blaze)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setProgress(100, progress.coerceIn(0, 100), indeterminate)
+            .setContentIntent(openApp(context))
+            .build()
+    }
+
+    fun compressionFinished(context: Context, summary: String) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
+            .setSmallIcon(R.drawable.ic_stat_blaze)
+            .setContentTitle("Video compression finished")
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+        notifySafely(context, COMPRESSION_COMPLETE_ID, builder.build())
+    }
+
+    fun cancelCompressionProgress(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(COMPRESSION_PROGRESS_ID)
+        }
     }
 
     fun queued(context: Context, recordId: Long, title: String) {

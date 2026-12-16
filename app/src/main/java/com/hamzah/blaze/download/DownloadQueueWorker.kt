@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import com.hamzah.blaze.compress.MediaCompression
 import com.hamzah.blaze.data.DownloadRecord
 import com.hamzah.blaze.data.DownloadStatus
 import com.hamzah.blaze.data.Downloads
@@ -26,6 +28,9 @@ class DownloadQueueWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        Notifications.downloadPlaceholderForeground(applicationContext)
 
     override suspend fun doWork(): Result {
         Notifications.createChannels(applicationContext)
@@ -249,6 +254,9 @@ class DownloadQueueWorker(
                 current.copy(folderPath = folder.absolutePath),
                 result.warning
             )
+            if (current.mediaType == MediaType.VIDEO) {
+                MediaCompression.enqueueAuto(applicationContext, result.mainFile)
+            }
         } catch (canceled: YoutubeDL.CanceledException) {
             Downloads.setStatus(record.id, DownloadStatus.CANCELED)
             Notifications.canceled(applicationContext, current)

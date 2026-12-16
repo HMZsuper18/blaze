@@ -4,6 +4,16 @@ import android.content.Intent
 import android.media.MediaScannerConnection
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -97,6 +107,9 @@ import coil3.compose.AsyncImage
 import com.hamzah.blaze.PlayerActivity
 import com.hamzah.blaze.ShareActivity
 import com.hamzah.blaze.R
+import com.hamzah.blaze.compress.CompressionScheduler
+import com.hamzah.blaze.compress.CompressionUiState
+import com.hamzah.blaze.compress.MediaCompression
 import com.hamzah.blaze.data.DownloadRecord
 import com.hamzah.blaze.data.CollectionKind
 import com.hamzah.blaze.data.CollectionsStore
@@ -163,7 +176,8 @@ private data class UiData(
     val records: List<DownloadRecord>,
     val downloaded: List<DownloadedMedia>,
     val collections: List<MediaCollection>,
-    val assignments: Map<String, String>
+    val assignments: Map<String, String>,
+    val uncompressedPaths: List<String>
 )
 
 private fun loadUiData(context: android.content.Context): UiData {
@@ -183,11 +197,13 @@ private fun loadUiData(context: android.content.Context): UiData {
             seededCollections.filterNot { it.kind == CollectionKind.SNAPTUBE }
         }
     )
+    val merged = mergeThumbnails(records, files)
     return UiData(
         records = records,
-        downloaded = mergeThumbnails(records, files),
+        downloaded = merged,
         collections = collections,
-        assignments = CollectionsStore.assignments(context)
+        assignments = CollectionsStore.assignments(context),
+        uncompressedPaths = MediaCompression.uncompressedPaths(context, merged)
     )
 }
 
@@ -224,7 +240,9 @@ fun BlazeRoot() {
     var criticalReady by remember { mutableStateOf(CriticalPermissions.isReady(context)) }
     var records by remember { mutableStateOf<List<DownloadRecord>>(emptyList()) }
     var downloaded by remember { mutableStateOf<List<DownloadedMedia>>(emptyList()) }
+    var uncompressedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
     var snaptubeVisible by remember { mutableStateOf(SnaptubeImporter.isDirectLibraryEnabled(context)) }
+    val compressionState by MediaCompression.state.collectAsState()
 
     fun refresh() {
         scope.launch {
@@ -233,6 +251,7 @@ fun BlazeRoot() {
             downloaded = data.downloaded
             collections = data.collections
             assignments = data.assignments
+            uncompressedPaths = data.uncompressedPaths
             if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
                 selectedCollectionId = null
             }
@@ -261,6 +280,12 @@ fun BlazeRoot() {
         updateMessage?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             UpdateManager.consumeMessage()
+        }
+    }
+
+    LaunchedEffect(criticalReady, hasStorage) {
+        if (criticalReady && hasStorage && MediaCompression.hasPending(context)) {
+            CompressionScheduler.enqueue(context)
         }
     }
 
@@ -316,6 +341,7 @@ fun BlazeRoot() {
                     downloaded = data.downloaded
                     collections = data.collections
                     assignments = data.assignments
+                    uncompressedPaths = data.uncompressedPaths
                     if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
                         selectedCollectionId = null
                     }
@@ -348,7 +374,25 @@ fun BlazeRoot() {
                     .padding(padding)
                     .fillMaxSize()
             ) {
-            when (tab) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    (
+                        fadeIn(tween(220)) +
+                            slideInHorizontally(tween(270, easing = FastOutSlowInEasing)) { width ->
+                                if (forward) width / 7 else -width / 7
+                            }
+                        ) togetherWith (
+                        fadeOut(tween(140)) +
+                            slideOutHorizontally(tween(200)) { width ->
+                                if (forward) -width / 9 else width / 9
+                            }
+                        )
+                },
+                label = "BlazeTab"
+            ) { activeTab ->
+            when (activeTab) {
                 BlazeTab.Collections -> {
                     CollectionsScreen(
                         collections = collections,
@@ -366,6 +410,7 @@ fun BlazeRoot() {
                     DownloadsScreen(
                     records = records,
                     downloaded = downloaded,
+                    compressionState = compressionState,
                     collections = collections,
                     assignments = assignments,
                     selectedCollectionId = selectedCollectionId,
@@ -447,6 +492,7 @@ fun BlazeRoot() {
             }
             }
             }
+            }
         }
 
         Box(
@@ -475,6 +521,18 @@ fun BlazeRoot() {
                 onCheckForUpdates = {
                     menuOpen = false
                     UpdateManager.checkManually(context)
+                },
+                uncompressedCount = uncompressedPaths.size,
+                compressionActive = compressionState.active,
+                onCompressAll = {
+                    menuOpen = false
+                    val added = MediaCompression.enqueueAll(context, uncompressedPaths)
+                    val message = when {
+                        compressionState.active -> "Compressing videos in the background"
+                        added > 0 -> "Compressing ${added} video${if (added == 1) "" else "s"} in the background"
+                        else -> "Videos are already queued"
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             )
         }
@@ -714,6 +772,7 @@ fun BlazeRoot() {
 private fun DownloadsScreen(
     records: List<DownloadRecord>,
     downloaded: List<DownloadedMedia>,
+    compressionState: CompressionUiState,
     collections: List<MediaCollection>,
     assignments: Map<String, String>,
     selectedCollectionId: String?,
@@ -766,6 +825,14 @@ private fun DownloadsScreen(
         if (!hasStorage) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 StoragePermissionCard(onGrantAccess)
+            }
+        }
+
+        if (compressionState.active) {
+            item(key = "compression-banner", span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.animateItem()) {
+                    CompressionBanner(compressionState)
+                }
             }
         }
 
@@ -860,6 +927,7 @@ private fun DownloadsScreen(
                     DownloadedGridCard(
                         item = item,
                         selected = item.folder.absolutePath in selectedFolders,
+                        modifier = Modifier.animateItem(),
                         onPlay = { playItem(item) },
                         onMove = { onToggleSelected(item) },
                         onOpenFolder = { onOpenDownloadedFolder(item) },
@@ -869,6 +937,7 @@ private fun DownloadsScreen(
                     DownloadedCard(
                         item = item,
                         selected = item.folder.absolutePath in selectedFolders,
+                        modifier = Modifier.animateItem(),
                         onPlay = { playItem(item) },
                         onMove = { onToggleSelected(item) },
                         onOpenFolder = { onOpenDownloadedFolder(item) },
@@ -1353,29 +1422,40 @@ private fun DownloadCard(
 private fun DownloadedCard(
     item: DownloadedMedia,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onPlay: () -> Unit,
     onMove: () -> Unit,
     onOpenFolder: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        animationSpec = tween(200),
+        label = "cardContainer"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(200),
+        label = "cardContent"
+    )
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onPlay,
                 onLongClick = onMove
             ),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
-            contentColor = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            }
+            containerColor = containerColor,
+            contentColor = contentColor
         ),
         shape = MaterialTheme.shapes.large,
         border = if (selected) {
@@ -1450,29 +1530,40 @@ private fun DownloadedCard(
 private fun DownloadedGridCard(
     item: DownloadedMedia,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onPlay: () -> Unit,
     onMove: () -> Unit,
     onOpenFolder: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        animationSpec = tween(200),
+        label = "gridCardContainer"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(200),
+        label = "gridCardContent"
+    )
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onPlay,
                 onLongClick = onMove
             ),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
-            contentColor = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            }
+            containerColor = containerColor,
+            contentColor = contentColor
         ),
         shape = MaterialTheme.shapes.large,
         border = if (selected) {
@@ -1602,17 +1693,28 @@ private fun MediaArt(item: DownloadedMedia, wide: Boolean = false) {
         }
 
         if (item.mediaType == MediaType.VIDEO && progress != null && progress.hasProgress) {
+            val animatedWatched by animateFloatAsState(
+                targetValue = progress.fraction,
+                animationSpec = tween(450, easing = FastOutSlowInEasing),
+                label = "watchedProgress"
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(
+                        horizontal = if (wide) 12.dp else 8.dp,
+                        vertical = if (wide) 10.dp else 6.dp
+                    )
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .height(if (wide) 5.dp else 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress.fraction)
+                        .fillMaxWidth(animatedWatched)
                         .fillMaxHeight()
+                        .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
                 )
             }
@@ -1693,8 +1795,13 @@ private fun BlazeProgressBar(
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
         )
     } else {
+        val animatedProgress by animateFloatAsState(
+            targetValue = (progress / 100f).coerceIn(0f, 1f),
+            animationSpec = tween(320, easing = FastOutSlowInEasing),
+            label = "downloadProgress"
+        )
         LinearProgressIndicator(
-            progress = { (progress / 100f).coerceIn(0f, 1f) },
+            progress = { animatedProgress },
             modifier = modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -1866,17 +1973,29 @@ private fun FloatingNavPill(
             ) {
                 PillTabs.forEach { destination ->
                     val selected = selectedTab == destination
+                    val pillColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                        label = "navPillColor"
+                    )
+                    val itemColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        label = "navItemColor"
+                    )
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable { onSelect(destination) }
-                            .background(
-                                if (selected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    Color.Transparent
-                                }
-                            )
+                            .background(pillColor)
                             .padding(horizontal = 26.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1890,21 +2009,13 @@ private fun FloatingNavPill(
                                 }
                             ),
                             contentDescription = null,
-                            tint = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            tint = itemColor,
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
                             destination.label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            color = itemColor
                         )
                     }
                 }
@@ -1913,6 +2024,71 @@ private fun FloatingNavPill(
     }
 }
 
+
+@Composable
+private fun CompressionBanner(state: CompressionUiState) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_compress),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Compressing videos to HEVC",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "${state.overallProgress}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            val animatedProgress by animateFloatAsState(
+                targetValue = state.overallProgress / 100f,
+                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                label = "compressionProgress"
+            )
+            LinearProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                buildString {
+                    append(state.currentTitle ?: "Preparing…")
+                    if (state.total > 0) {
+                        append(" • ")
+                        append(state.completed.coerceAtMost(state.total))
+                        append(" of ")
+                        append(state.total)
+                    }
+                    if (state.savedBytes > 0) {
+                        append(" • saved ")
+                        append(Formatters.bytes(state.savedBytes))
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 @Composable
 private fun BlazeTopBar(
@@ -1927,7 +2103,10 @@ private fun BlazeTopBar(
     snaptubeVisible: Boolean,
     onToggleSnaptube: () -> Unit,
     updateAvailableVersion: String?,
-    onCheckForUpdates: () -> Unit
+    onCheckForUpdates: () -> Unit,
+    uncompressedCount: Int,
+    compressionActive: Boolean,
+    onCompressAll: () -> Unit
 ) {
     val barInsets = WindowInsets.safeDrawing.only(
         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
@@ -1997,6 +2176,34 @@ private fun BlazeTopBar(
                                 expanded = menuOpen,
                                 onDismissRequest = { onMenuOpenChange(false) }
                             ) {
+                                if (uncompressedCount > 0) {
+                                    DropdownMenuItem(
+                                        enabled = !compressionActive,
+                                        text = {
+                                            Text(
+                                                if (compressionActive) {
+                                                    "Compressing videos…"
+                                                } else {
+                                                    "Compress all videos to HEVC ($uncompressedCount)"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_compress),
+                                                contentDescription = null,
+                                                tint = if (compressionActive) {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                } else {
+                                                    MaterialTheme.colorScheme.primary
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            if (!compressionActive) onCompressAll()
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Show SnapTube library") },
                                     leadingIcon = {

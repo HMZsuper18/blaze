@@ -4,6 +4,8 @@
     <string name="share_label">Blaze</string>
     <string name="channel_downloads">Downloads</string>
     <string name="channel_downloads_description">Background download progress</string>
+    <string name="channel_compression">Video compression</string>
+    <string name="channel_compression_description">Background HEVC compression progress</string>
     <string name="channel_complete">Finished downloads</string>
     <string name="channel_complete_description">Download results and warnings</string>
 </resources>

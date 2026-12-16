@@ -29,6 +29,12 @@ and Media3 for playback.
   hardware cannot decode still play picture and sound instead of a black screen,
   and library thumbnails are sampled in software when the system retriever
   cannot decode them.
+- Automatic HEVC/H.265 video compression after downloads, using the device's
+  hardware encoder at up to 720p to reduce storage use while keeping clips
+  directly playable. A matching item in the three-dot menu compresses existing
+  uncompressed videos in the background, with a progress banner and notification.
+- Rounded watched-progress pills on library cards, smooth tab/card/progress
+  animations, and caption settings that close automatically when playback resumes.
 - Tajawal font for Arabic and English interface text, with balanced vertical
   metrics so labels and buttons sit centered.
 - Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork

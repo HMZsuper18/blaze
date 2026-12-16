@@ -1,6 +1,8 @@
 package com.hamzah.blaze
 
 import android.app.Application
+import com.hamzah.blaze.compress.CompressionScheduler
+import com.hamzah.blaze.compress.MediaCompression
 import com.hamzah.blaze.data.Downloads
 import com.hamzah.blaze.download.DownloadScheduler
 import com.hamzah.blaze.download.Notifications
@@ -22,6 +24,9 @@ class BlazeApp : Application() {
         Notifications.createChannels(this)
         if (Downloads.activeCount() > 0) {
             DownloadScheduler.enqueue(this)
+        }
+        if (MediaCompression.hasPending(this)) {
+            CompressionScheduler.enqueue(this)
         }
         appScope.launch {
             delay(1_500)

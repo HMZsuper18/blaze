@@ -16,9 +16,12 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -294,6 +297,12 @@ fun PlayerScreen(
     LaunchedEffect(captionSize, captionPosition) {
         delay(80)
         CaptionPrefs.save(context, captionSize, captionPosition)
+    }
+
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) {
+            captionSettingsOpen = false
+        }
     }
 
     LaunchedEffect(seekFeedback) {
@@ -690,23 +699,35 @@ fun PlayerScreen(
                         )
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
-                    if (captionSettingsOpen) {
-                        CaptionPanel(
-                            size = captionSize,
-                            position = captionPosition,
-                            onSize = { captionSize = it.coerceIn(14f, 40f) },
-                            onPosition = { captionPosition = it.coerceIn(0f, 1f) },
-                            onClose = { captionSettingsOpen = false }
-                        )
-                        Spacer(Modifier.height(8.dp))
+                    AnimatedVisibility(
+                        visible = captionSettingsOpen,
+                        enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                    ) {
+                        Column {
+                            CaptionPanel(
+                                size = captionSize,
+                                position = captionPosition,
+                                onSize = { captionSize = it.coerceIn(14f, 40f) },
+                                onPosition = { captionPosition = it.coerceIn(0f, 1f) },
+                                onClose = { captionSettingsOpen = false }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                     }
-                    if (volumeOpen) {
-                        VolumePanel(
-                            volume = volume,
-                            onVolume = { volume = it.coerceIn(0f, 500f) },
-                            onClose = { volumeOpen = false }
-                        )
-                        Spacer(Modifier.height(8.dp))
+                    AnimatedVisibility(
+                        visible = volumeOpen,
+                        enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                    ) {
+                        Column {
+                            VolumePanel(
+                                volume = volume,
+                                onVolume = { volume = it.coerceIn(0f, 500f) },
+                                onClose = { volumeOpen = false }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                     }
 
                     val max = duration.coerceAtLeast(1L)
