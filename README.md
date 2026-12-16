@@ -21,8 +21,8 @@ and Media3 for playback.
 - Automatic `yt-dlp` updates from the stable release channel.
 - Built-in player with background playback, picture-in-picture, captions,
   lyrics, playlists, and volume boost.
-- TV-style ambient bias lighting: samples the video's dominant colour off the
-  playback surface and draws one soft colour glow with a slow transition (no
+- TV-style ambient bias lighting: samples the video's most common or average colour
+  off the playback surface and spreads it as one soft colour glow with a slow transition (no
   picture details or moving shapes), and disables itself on low-end devices or
   when battery saver is enabled. See [docs/ambience-mode.md](docs/ambience-mode.md).
 - Software AV1/FFmpeg decoder fallback (NextLib/dav1d) so videos that a phone's

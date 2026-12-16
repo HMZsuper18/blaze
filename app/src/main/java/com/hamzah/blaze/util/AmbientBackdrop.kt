@@ -25,11 +25,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
+import io.github.anilbeesetti.nextlib.mediainfo.MediaThumbnailRetriever
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -37,10 +37,9 @@ import kotlin.math.roundToInt
  * A tiny, already-soft colour source for ambient mode.
  *
  * [frame] is intentionally very small (for example 48x27 for video or 96x96 for
- * artwork). Scaling a low resolution bitmap with bilinear filtering gives a soft
- * wash on every Android version, including API 24-30 where RenderEffect blur is
- * not available. [palette] holds up to four representative colours used when no
- * frame is available (for example audio without cover art).
+ * artwork) and is used only to calculate the colour. [palette]'s first entry is
+ * the single ambient colour: the most common colour when one clearly dominates
+ * the frame, otherwise the average colour of the frame.
  */
 @Immutable
 data class AmbientSnapshot(
@@ -49,8 +48,9 @@ data class AmbientSnapshot(
 )
 
 /**
- * TV-style bias lighting behind the player: one soft dominant colour with a
- * gentle glow, cross-fading smoothly when the scene's colour changes. Unlike a
+ * TV-style bias lighting behind the player: the frame's most common colour (or
+ * its average when no single colour dominates), spread across the background
+ * as one soft light with a gentle glow and a smooth cross-fade. Unlike a
  * blurred copy of the video, it carries no picture details, shapes or moving
  * objects, so the content stays focused on the video/artwork in front.
  */
@@ -73,8 +73,8 @@ fun AmbientBackdrop(
         animationSpec = tween(durationMillis = 1100),
         label = "ambient-color"
     )
-    val glow = lerp(base, Color.White, 0.09f)
-    val edge = lerp(base, Color.Black, 0.38f)
+    val glow = lerp(base, Color.White, 0.08f)
+    val edge = lerp(base, Color.Black, 0.22f)
     Box(modifier.background(edge)) {
         Canvas(Modifier.fillMaxSize()) {
             drawRect(
@@ -111,6 +111,8 @@ class AmbientFrameSampler(
     private val targetHeight: Int = 27
 ) : Closeable {
     private var retriever: MediaMetadataRetriever? = null
+    private var fallbackRetriever: MediaThumbnailRetriever? = null
+    private var fallbackUnavailable = false
 
     private fun ensureRetriever(): MediaMetadataRetriever? {
         retriever?.let { return it }
@@ -122,11 +124,24 @@ class AmbientFrameSampler(
         }.getOrNull()
     }
 
+    private fun ensureFallbackRetriever(): MediaThumbnailRetriever? {
+        fallbackRetriever?.let { return it }
+        if (fallbackUnavailable) return null
+        return runCatching {
+            MediaThumbnailRetriever().also {
+                it.setDataSource(file.absolutePath)
+                fallbackRetriever = it
+            }
+        }.onFailure { fallbackUnavailable = true }.getOrNull()
+    }
+
     fun sample(positionMs: Long): AmbientSnapshot? {
-        val active = ensureRetriever() ?: return null
         val timeUs = positionMs.coerceAtLeast(0L) * 1000L
         val raw = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val active = ensureRetriever()
+            if (active == null) {
+                null
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 active.getScaledFrameAtTime(
                     timeUs,
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
@@ -137,7 +152,12 @@ class AmbientFrameSampler(
                 null
             }
         }.getOrNull() ?: runCatching {
-            active.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            retriever?.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }.getOrNull() ?: runCatching {
+            // Huawei/older devices cannot decode AV1 in MediaMetadataRetriever.
+            // NextLib's FFmpeg/dav1d retriever produces the same low-cost colour
+            // sample in software so ambient mode still follows the scene.
+            ensureFallbackRetriever()?.getFrameAtTime(timeUs)
         }.getOrNull() ?: return null
 
         val scaled = if (raw.width > targetWidth * 2 || raw.height > targetHeight * 2) {
@@ -162,6 +182,8 @@ class AmbientFrameSampler(
     override fun close() {
         runCatching { retriever?.release() }
         retriever = null
+        runCatching { fallbackRetriever?.release() }
+        fallbackRetriever = null
     }
 }
 
@@ -213,16 +235,15 @@ internal fun enhanceForAmbient(input: Bitmap): Bitmap {
 }
 
 internal fun extractPalette(bitmap: Bitmap): List<Color> {
-    data class Bucket(
-        var count: Int = 0,
-        var red: Long = 0,
-        var green: Long = 0,
-        var blue: Long = 0,
-        var saturation: Float = 0f,
-        var luminance: Float = 0f
-    )
+    val counts = IntArray(4096)
+    val sumRed = LongArray(4096)
+    val sumGreen = LongArray(4096)
+    val sumBlue = LongArray(4096)
+    var totalCount = 0L
+    var totalRed = 0L
+    var totalGreen = 0L
+    var totalBlue = 0L
 
-    val buckets = HashMap<Int, Bucket>()
     val stepX = max(1, bitmap.width / 32)
     val stepY = max(1, bitmap.height / 32)
     var y = 0
@@ -235,67 +256,64 @@ internal fun extractPalette(bitmap: Bitmap): List<Color> {
                 val red = pixel shr 16 and 0xFF
                 val green = pixel shr 8 and 0xFF
                 val blue = pixel and 0xFF
-                val maximum = maxOf(red, green, blue)
-                val minimum = minOf(red, green, blue)
-                val saturation = (maximum - minimum) / 255f
-                val luminance = (red * 0.2126f + green * 0.7152f + blue * 0.0722f) / 255f
-                if (luminance > 0.04f) {
-                    val key = (red / 32 shl 10) or (green / 32 shl 5) or (blue / 32)
-                    val bucket = buckets.getOrPut(key) { Bucket() }
-                    bucket.count++
-                    bucket.red += red
-                    bucket.green += green
-                    bucket.blue += blue
-                    bucket.saturation += saturation
-                    bucket.luminance += luminance
-                }
+                // 16 levels per channel: coarse enough that similar colours
+                // share a bucket, fine enough to keep the dominant hue.
+                val key = ((red shr 4) shl 8) or ((green shr 4) shl 4) or (blue shr 4)
+                counts[key]++
+                sumRed[key] += red
+                sumGreen[key] += green
+                sumBlue[key] += blue
+                totalCount++
+                totalRed += red
+                totalGreen += green
+                totalBlue += blue
             }
             x += stepX
         }
         y += stepY
     }
 
-    val ranked = buckets.values
-        .filter { it.count >= 2 }
-        .sortedByDescending { bucket ->
-            val count = bucket.count.toFloat()
-            val saturation = bucket.saturation / count
-            val luminance = bucket.luminance / count
-            count * (0.40f + saturation) * (1f - abs(luminance - 162f / 255f) * 0.8f)
-        }
-        .map { bucket ->
-            val count = bucket.count.toFloat()
-            liftColor(
-                Color(
-                    (bucket.red / count / 255f).coerceIn(0f, 1f),
-                    (bucket.green / count / 255f).coerceIn(0f, 1f),
-                    (bucket.blue / count / 255f).coerceIn(0f, 1f)
-                )
-            )
-        }
-
-    val picked = ArrayList<Color>(4)
-    for (candidate in ranked) {
-        if (picked.none { colorDistance(it, candidate) < 0.12f }) picked += candidate
-        if (picked.size == 4) break
+    if (totalCount == 0L) {
+        return listOf(Color(0xFF232327))
     }
-    return picked
+
+    var dominantKey = 0
+    var dominantCount = 0
+    for (index in counts.indices) {
+        if (counts[index] > dominantCount) {
+            dominantCount = counts[index]
+            dominantKey = index
+        }
+    }
+
+    // If one colour covers at least 35% of the frame, spread that common colour;
+    // otherwise blend all pixels into the frame average.
+    val useDominant = dominantCount.toFloat() / totalCount.toFloat() >= 0.35f
+    val raw = if (useDominant) {
+        val count = dominantCount.toFloat()
+        Color(
+            (sumRed[dominantKey] / count / 255f).coerceIn(0f, 1f),
+            (sumGreen[dominantKey] / count / 255f).coerceIn(0f, 1f),
+            (sumBlue[dominantKey] / count / 255f).coerceIn(0f, 1f)
+        )
+    } else {
+        val count = totalCount.toFloat()
+        Color(
+            (totalRed / count / 255f).coerceIn(0f, 1f),
+            (totalGreen / count / 255f).coerceIn(0f, 1f),
+            (totalBlue / count / 255f).coerceIn(0f, 1f)
+        )
+    }
+    return listOf(liftColor(raw))
 }
 
 private fun liftColor(color: Color): Color {
     val maximum = maxOf(color.red, color.green, color.blue)
-    if (maximum <= 0.01f) return color
+    if (maximum <= 0.01f) return Color(0.07f, 0.07f, 0.08f)
     val lift = 0.12f
     return Color(
         (color.red + (color.red / maximum) * lift).coerceIn(0f, 1f),
         (color.green + (color.green / maximum) * lift).coerceIn(0f, 1f),
         (color.blue + (color.blue / maximum) * lift).coerceIn(0f, 1f)
     )
-}
-
-private fun colorDistance(first: Color, second: Color): Float {
-    val red = first.red - second.red
-    val green = first.green - second.green
-    val blue = first.blue - second.blue
-    return red * red + green * green + blue * blue
 }

@@ -55,9 +55,10 @@ scrimmed behind the player, updated slowly enough to feel like ambient light.
 The first rebuild drew a stretched, blurred copy of sampled video frames behind
 the player. In use that kept too much of the picture visible as moving shapes
 behind the controls. The current implementation follows the TV bias-light idea
-instead: it extracts one dominant colour and fills the background with a single
-soft colour field, a gentle radial glow and a slow colour transition. There is
-no frame image, no blurred picture detail and no moving palette blobs.
+instead: it extracts the frame's most common colour (or its average when no
+single colour covers at least 35% of the frame) and spreads that one colour
+across the background with a gentle radial glow and a slow colour transition.
+There is no frame image, no blurred picture detail and no moving palette blobs.
 
 ```text
 video file ──► MediaMetadataRetriever.getScaledFrameAtTime(48x27, sync)
@@ -66,41 +67,46 @@ video file ──► MediaMetadataRetriever.getScaledFrameAtTime(48x27, sync)
              saturation 1.45x + brightness 1.06x  (ColorMatrix)
                     │
                     ▼
-             extractPalette → first ranked bucket = dominant colour
+             extractPalette → 16-level RGB histogram
+                    │  common colour if its share >= 35%, else average of all pixels
                     │
                     ▼
-             AmbientSnapshot(ImageBitmap, palette)
-                    │  only palette[0] is drawn
+             AmbientSnapshot(ImageBitmap, [colour])
+                    │  the single colour is drawn
                     ▼
       AmbientBackdrop: animateColorAsState 1100 ms
                     │
-                    ├── single radial colour: centre +9% white → base → edge 38% darker
+                    ├── single colour spread over the whole background:
+                    │   centre +8% white → base → edge 22% darker
                     └── subtle dark vertical scrim (14% → 5% → 26%)
 ```
 
 ### Files
 
 - `app/src/main/java/com/hamzah/blaze/util/AmbientBackdrop.kt`
-  - `AmbientSnapshot`: tiny sampled frame plus palette; the UI only reads the
-    palette's dominant colour.
+  - `AmbientSnapshot`: tiny sampled frame plus a one-colour palette; the UI
+    only reads that single representative colour.
   - `AmbientFrameSampler`: owns one `MediaMetadataRetriever`, samples a
     low-resolution frame at the current playback position on an IO thread,
     releases the retriever when the player stops. Uses
     `getScaledFrameAtTime(OPTION_CLOSEST_SYNC)` on API 27+ with a
-    `getFrameAtTime` + downscale fallback for API 24-26.
+    `getFrameAtTime` + downscale fallback for API 24-26. When Android's
+    retriever cannot decode the video (for example AV1 on the Huawei INE-LX1r),
+    it falls back to NextLib's software FFmpeg/dav1d `MediaThumbnailRetriever`
+    so the colour still follows the playing scene.
   - `AmbientImages.load`: loads a local thumbnail/cover as a 96 px snapshot for
     audio and as an instant colour source before the first video frame.
-  - `AmbientBackdrop`: the composable that animates a single dominant colour and
-    draws one soft radial glow with a subtle top/bottom scrim. It draws no
-    bitmap, so the background contains no picture details or shapes.
+  - `AmbientBackdrop`: the composable that animates the common/average colour
+    and spreads it as one soft radial glow with a subtle top/bottom scrim. It
+    draws no bitmap, so the background contains no picture details or shapes.
 - `app/src/main/java/com/hamzah/blaze/ui/PlayerScreen.kt`
   - Video player hosts a Media3 `PlayerView` with `surface_type="surface_view"`
     and feeds `AmbientBackdrop` with live samples from the local file.
   - Sampling happens on `Dispatchers.IO`; the loop stops when ambient mode is
     disabled, in picture-in-picture, or when the screen is destroyed.
 - `app/src/main/java/com/hamzah/blaze/ui/AudioPlayerScreen.kt`
-  - Audio uses the cover art's dominant colour / `ArtPalette` colours for the
-    same single-colour bias light behind the Material 3 player surfaces.
+  - Audio uses the cover art's common/average colour for the same single-colour
+    bias light behind the Material 3 player surfaces.
 - `app/src/main/java/com/hamzah/blaze/util/AmbientMode.kt`
   - Device gate: not low-RAM, memory class >= 192 MB, total RAM >= 3 GB,
     >= 4 cores, OpenGL ES 3.0+, and battery saver off.
@@ -127,9 +133,9 @@ The current implementation decouples the two:
 
 - If a device fails `AmbientMode.isEnabled` (low RAM, old GPU, battery saver)
   the background stays a flat dark colour and no sampling loop runs.
-- If video sampling fails (for example the system retriever cannot decode AV1),
-  Blaze keeps the thumbnail's dominant colour, then the supplied palette, then
-  a dark neutral tone. Playback is never blocked.
+- If both the Android and NextLib frame retrievers fail, Blaze keeps the
+  thumbnail/cover's common/average colour, then the supplied palette, then a
+  dark neutral tone. Playback is never blocked.
 - In picture-in-picture, sampling is paused and only playback continues.
 
 ### Tuning constants
@@ -140,14 +146,15 @@ The current implementation decouples the two:
 | Sample interval while playing | 1800 ms, polled every 250 ms | `PlayerScreen` |
 | Sample interval paused / seeking | 1200 ms on position change | `PlayerScreen` |
 | Colour transition | 1100 ms | `AmbientBackdrop` |
-| Centre lift / edge darken | +9% white / 38% black | `AmbientBackdrop` |
+| Centre lift / edge darken | +8% white / 22% black | `AmbientBackdrop` |
 | Scrim alpha (top / middle / bottom) | 0.14 / 0.05 / 0.26 | `AmbientBackdrop` |
 | Saturation / brightness | 1.45x / 1.06x | `enhanceForAmbient` |
-| Palette size | up to 4 candidate colours, first used | `extractPalette` |
+| Colour source | 16-level/channel RGB histogram; most common if share >= 35%, else average | `extractPalette` |
+| Unsupported codec sampling | NextLib `MediaThumbnailRetriever` (FFmpeg/dav1d) fallback | `AmbientFrameSampler` |
 
 ### Known differences from YouTube
 
-- Blaze draws one soft dominant colour like a TV bias light, not YouTube's
+- Blaze spreads one common/average colour like a TV bias light, not YouTube's
   blurred/stretched picture-like glow.
 - Sampling snaps to sync frames (`OPTION_CLOSEST_SYNC`) for speed; it does not
   decode every frame or use storyboard assets.
@@ -173,3 +180,5 @@ The current implementation decouples the two:
 - Android Police, *YouTube's controversial glow effect is spreading to
   fullscreen view* (Oct 12, 2023):
   https://www.androidpolice.com/youtubes-glow-effect-spreading-to-fullscreen-view
+- Bishal Pahari, *Recreating Ambient Mode from YouTube Videos* (Mar 1, 2025):
+  https://dev.to/bishalpahari/recreating-ambient-mode-from-youtube-videos-5f75
