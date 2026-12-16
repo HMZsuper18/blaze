@@ -33,8 +33,14 @@ and Media3 for playback.
   hardware encoder at up to 720p to reduce storage use while keeping clips
   directly playable. A matching item in the three-dot menu compresses existing
   uncompressed videos in the background, with a progress banner and notification.
-- Rounded watched-progress pills on library cards, smooth tab/card/progress
-  animations, and caption settings that close automatically when playback resumes.
+- Rounded watched-progress pills on library cards and smooth tab/card/progress
+  animations.
+- Player gestures match YouTube: double-tap either side to skip 10 seconds with
+  a ripple and accumulating count, or press and hold to play at 2x with a badge
+  until release.
+- Captions have a single CC toggle. Drag the caption box with one finger to
+  move it or pinch it with two fingers to resize it; the choice is remembered.
+- Pinch the video itself with two fingers to zoom in and out.
 - Tajawal font for Arabic and English interface text, with balanced vertical
   metrics so labels and buttons sit centered.
 - Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork

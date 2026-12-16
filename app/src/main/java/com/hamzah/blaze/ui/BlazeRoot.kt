@@ -146,7 +146,7 @@ private val activeStatuses = setOf(
 )
 
 private enum class BlazeTab(val label: String) {
-    Downloads("Downloads"),
+    Downloads("Media"),
     Collections("Collections")
 }
 
@@ -2003,7 +2003,7 @@ private fun FloatingNavPill(
                         Icon(
                             painter = painterResource(
                                 if (destination == BlazeTab.Downloads) {
-                                    R.drawable.ic_download
+                                    R.drawable.ic_media
                                 } else {
                                     R.drawable.ic_folder
                                 }
