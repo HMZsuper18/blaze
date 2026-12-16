@@ -21,10 +21,13 @@ and Media3 for playback.
 - Automatic `yt-dlp` updates from the stable release channel.
 - Built-in player with background playback, picture-in-picture, captions,
   lyrics, playlists, and volume boost.
-- YouTube-style ambient mode that samples low-resolution frames off the
-  playback surface, blurs and scrims them behind the video with smooth
-  cross-fades, and disables itself on low-end devices or when battery saver is
-  enabled. See [docs/ambience-mode.md](docs/ambience-mode.md).
+- TV-style ambient bias lighting: samples the video's dominant colour off the
+  playback surface and draws one soft colour glow with a slow transition (no
+  picture details or moving shapes), and disables itself on low-end devices or
+  when battery saver is enabled. See [docs/ambience-mode.md](docs/ambience-mode.md).
+- Software AV1/FFmpeg decoder fallback (NextLib/dav1d) so videos that a phone's
+  hardware cannot decode still play picture and sound instead of a black screen.
+- Tajawal font for Arabic and English interface text.
 - Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork
   surface, Slider, IconToggleButtons, FilledIconButton transport controls and
   a ModalBottomSheet volume panel in the yellow Blaze theme.

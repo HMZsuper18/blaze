@@ -8,36 +8,30 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.media.MediaMetadataRetriever
 import android.os.Build
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.lerp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * A tiny, already-soft colour source for ambient mode.
@@ -55,91 +49,51 @@ data class AmbientSnapshot(
 )
 
 /**
- * Draws YouTube-style ambient lighting behind the player: a stretched, blurred
- * frame with a dark scrim, cross-fading as new frames arrive. When no frame is
- * available it draws soft palette blobs instead. All colours and scrims are
- * dark-theme friendly; the caller decides whether ambient mode is enabled.
+ * TV-style bias lighting behind the player: one soft dominant colour with a
+ * gentle glow, cross-fading smoothly when the scene's colour changes. Unlike a
+ * blurred copy of the video, it carries no picture details, shapes or moving
+ * objects, so the content stays focused on the video/artwork in front.
  */
 @Composable
 fun AmbientBackdrop(
     snapshot: AmbientSnapshot?,
     palette: List<Color>,
     enabled: Boolean,
-    modifier: Modifier = Modifier,
-    phase: Float = 0f,
-    frameAlpha: Float = 0.80f
+    modifier: Modifier = Modifier
 ) {
     if (!enabled) {
         Box(modifier.background(MaterialTheme.colorScheme.background))
         return
     }
-    Box(modifier.background(Color(0xFF070709))) {
-        if (snapshot != null) {
-            Crossfade(
-                targetState = snapshot,
-                animationSpec = tween(durationMillis = 700),
-                label = "ambient-snapshot"
-            ) { current ->
-                Image(
-                    bitmap = current.frame,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.18f
-                            scaleY = 1.18f
-                            alpha = frameAlpha
-                        }
-                        .blur(52.dp)
+    val target = snapshot?.palette?.firstOrNull()
+        ?: palette.firstOrNull()
+        ?: Color(0xFF232327)
+    val base by animateColorAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 1100),
+        label = "ambient-color"
+    )
+    val glow = lerp(base, Color.White, 0.09f)
+    val edge = lerp(base, Color.Black, 0.38f)
+    Box(modifier.background(edge)) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(glow, base, edge),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = size.maxDimension * 0.70f
                 )
-            }
-        } else if (palette.isNotEmpty()) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawRect(Color(0xFF070709))
-                palette.forEachIndexed { index, color ->
-                    val drift = phase * (0.12f + index * 0.02f) + index * 1.73f
-                    val x = center.x + cos(drift) * size.width * (0.19f + index * 0.04f)
-                    val y = center.y + sin(drift * 0.83f + index) * size.height * 0.22f
-                    val radius = size.maxDimension * (0.46f + index * 0.05f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                color.copy(alpha = 0.46f),
-                                color.copy(alpha = 0.14f),
-                                Color.Transparent
-                            ),
-                            center = Offset(x, y),
-                            radius = radius
-                        ),
-                        radius = radius,
-                        center = Offset(x, y),
-                        blendMode = BlendMode.Screen
-                    )
-                }
-            }
+            )
         }
-
-        // Dark scrim: keeps the glow subtle and keeps player text legible.
+        // Subtle scrim: keeps controls readable without introducing patterns.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.40f),
-                        0.45f to Color.Black.copy(alpha = 0.18f),
-                        1f to Color.Black.copy(alpha = 0.66f)
-                    )
-                )
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        0f to Color.Transparent,
-                        0.58f to Color.Black.copy(alpha = 0.22f),
-                        1f to Color.Black.copy(alpha = 0.64f)
+                        0f to Color.Black.copy(alpha = 0.14f),
+                        0.5f to Color.Black.copy(alpha = 0.05f),
+                        1f to Color.Black.copy(alpha = 0.26f)
                     )
                 )
         )

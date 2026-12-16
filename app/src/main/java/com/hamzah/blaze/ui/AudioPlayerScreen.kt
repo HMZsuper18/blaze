@@ -290,9 +290,7 @@ internal fun AudioPlayerScreen(
             snapshot = artSnapshot,
             palette = artColors.colors,
             enabled = ambientEnabled,
-            modifier = Modifier.fillMaxSize(),
-            phase = position / 1000f,
-            frameAlpha = 0.62f
+            modifier = Modifier.fillMaxSize()
         )
 
         BoxWithConstraints(

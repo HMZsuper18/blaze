@@ -205,9 +205,9 @@ fun PlayerScreen(
                 val active = controller
                 val positionMs = active?.currentPosition?.coerceAtLeast(0L) ?: 0L
                 val playing = active?.isPlaying == true
-                val gap = if (playing) 850L else 400L
+                val gap = if (playing) 1800L else 1200L
                 val due = lastSampledMs < 0L || abs(positionMs - lastSampledMs) >= gap
-                if (due && abs(positionMs - lastFailedMs) > 400L) {
+                if (due && abs(positionMs - lastFailedMs) > 800L) {
                     val sampled = sampler.sampleAsync(positionMs)
                     if (sampled != null) {
                         ambientSnapshot = sampled
@@ -444,8 +444,7 @@ fun PlayerScreen(
             palette = ambientSnapshot?.palette
                 ?: listOf(Color(0xFF3A3A3D), Color(0xFF232327)),
             enabled = ambientEnabled,
-            modifier = Modifier.fillMaxSize(),
-            phase = position / 1000f
+            modifier = Modifier.fillMaxSize()
         )
         when (mediaType) {
             MediaType.VIDEO -> {
