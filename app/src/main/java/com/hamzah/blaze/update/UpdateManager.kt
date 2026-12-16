@@ -1,13 +1,14 @@
 package com.hamzah.blaze.update
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
+import android.os.Environment
+import android.os.ParcelFileDescriptor
 import com.hamzah.blaze.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -147,7 +150,6 @@ object UpdateManager {
     val message: StateFlow<String?> = _message.asStateFlow()
 
     private var downloadJob: Job? = null
-    private var pendingPermission = false
     @Volatile
     private var launchCheckStarted = false
 
@@ -223,8 +225,41 @@ object UpdateManager {
 
     private fun prepare(ctx: Context, info: UpdateInfo): UpdateStatus {
         val file = apkFile(ctx, info.versionName)
-        if (file.isFile && verifyApk(ctx, file, info)) {
-            return UpdateStatus.Ready(info, file)
+        val id = savedDownloadId(ctx, info.versionName)
+        if (id != -1L) {
+            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+            val state = dm?.let { runCatching { queryDownload(it, id) }.getOrNull() }
+            if (dm != null && state != null) {
+                when (state.status) {
+                    DownloadManager.STATUS_PENDING,
+                    DownloadManager.STATUS_RUNNING,
+                    DownloadManager.STATUS_PAUSED -> {
+                        val total = state.total.takeIf { it > 0L } ?: info.sizeBytes
+                        val status = UpdateStatus.Downloading(
+                            info,
+                            state.downloaded.coerceAtLeast(0L),
+                            total
+                        )
+                        if (downloadJob?.isActive != true) {
+                            downloadJob = scope.launch { awaitDownload(ctx, info, id) }
+                        }
+                        return status
+                    }
+                    DownloadManager.STATUS_SUCCESSFUL -> {
+                        if (verifyDownloaded(ctx, dm, id, info)) {
+                            return UpdateStatus.Ready(info, file)
+                        }
+                        runCatching { dm.remove(id) }
+                        clearDownloadId(ctx, info.versionName)
+                    }
+                    else -> {
+                        runCatching { dm.remove(id) }
+                        clearDownloadId(ctx, info.versionName)
+                    }
+                }
+            } else {
+                clearDownloadId(ctx, info.versionName)
+            }
         }
         if (file.exists()) file.delete()
         return UpdateStatus.Available(info)
@@ -275,131 +310,199 @@ object UpdateManager {
         } ?: return
         if (downloadJob?.isActive == true) return
         downloadJob = scope.launch {
-            val target = apkFile(ctx, info.versionName)
-            target.parentFile?.mkdirs()
-            val part = File(target.parentFile, target.name + ".part")
-            runCatching {
-                if (info.sizeBytes > 0L && part.isFile && part.length() > info.sizeBytes) {
-                    part.delete()
+            try {
+                val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+                if (dm == null) {
+                    _status.value = UpdateStatus.Failed(
+                        info,
+                        "Downloads are unavailable on this device. Try again."
+                    )
+                    return@launch
                 }
-                val existing = if (part.isFile) part.length() else 0L
-                val connection = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20_000
-                    readTimeout = 30_000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Blaze-Android")
-                    setRequestProperty("Accept", "application/octet-stream")
-                    if (existing > 0L) {
-                        setRequestProperty("Range", "bytes=$existing-")
-                    }
+                val file = apkFile(ctx, info.versionName)
+                file.parentFile?.mkdirs()
+                if (file.exists()) file.delete()
+                val oldId = savedDownloadId(ctx, info.versionName)
+                if (oldId != -1L) {
+                    runCatching { dm.remove(oldId) }
+                    clearDownloadId(ctx, info.versionName)
                 }
-                try {
-                    val code = connection.responseCode
-                    if (code == 416) {
-                        part.delete()
-                        error("Download interrupted. Tap Try again.")
-                    }
-                    if (code !in 200..299) error("Download failed (HTTP $code)")
-                    val append = existing > 0L && code == 206
-                    var downloaded = if (append) existing else 0L
-                    val length = connection.contentLengthLong
-                    val total = when {
-                        append && length >= 0L -> existing + length
-                        length > 0L -> length
-                        else -> info.sizeBytes
-                    }
-                    var lastEmit = 0L
-                    _status.value = UpdateStatus.Downloading(info, downloaded, total)
-                    connection.inputStream.use { input ->
-                        FileOutputStream(part, append).use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (isActive) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                output.write(buffer, 0, read)
-                                downloaded += read
-                                val now = System.currentTimeMillis()
-                                if (now - lastEmit >= 150L) {
-                                    lastEmit = now
-                                    _status.value = UpdateStatus.Downloading(info, downloaded, total)
-                                }
-                            }
-                        }
-                    }
-                    if (info.sizeBytes > 0L && downloaded != info.sizeBytes) {
-                        error("Download interrupted. Check your connection and try again.")
-                    }
-                    _status.value = UpdateStatus.Downloading(info, downloaded, total)
-                    if (!verifyApk(ctx, part, info)) {
-                        part.delete()
-                        error("The downloaded file failed verification")
-                    }
-                    if (target.exists()) target.delete()
-                    if (!part.renameTo(target)) {
-                        part.copyTo(target, overwrite = true)
-                        part.delete()
-                    }
-                    _status.value = UpdateStatus.Ready(info, target)
-                } finally {
-                    connection.disconnect()
+                val request = DownloadManager.Request(Uri.parse(info.apkUrl)).apply {
+                    setTitle("Blaze ${info.versionName}")
+                    setDescription("Downloading update")
+                    setMimeType(APK_MIME)
+                    setNotificationVisibility(
+                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    )
+                    setDestinationInExternalFilesDir(
+                        ctx,
+                        Environment.DIRECTORY_DOWNLOADS,
+                        file.name
+                    )
+                    setAllowedOverMetered(true)
+                    setAllowedOverRoaming(true)
+                    addRequestHeader("User-Agent", "Blaze-Android")
                 }
-            }.onFailure { error ->
-                if (error is CancellationException) throw error
-                val message = error.message.orEmpty()
-                val friendly = when {
-                    message.startsWith("Download failed") ||
-                        message.startsWith("Download interrupted") ||
-                        message.startsWith("The downloaded file") -> message
-                    else -> "Download interrupted. Check your connection and try again."
-                }
-                _status.value = UpdateStatus.Failed(info, friendly)
+                val id = dm.enqueue(request)
+                saveDownloadId(ctx, info.versionName, id)
+                _status.value = UpdateStatus.Downloading(info, 0L, info.sizeBytes)
+                awaitDownload(ctx, info, id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                _status.value = UpdateStatus.Failed(
+                    info,
+                    "Could not start the download. Check your connection and try again."
+                )
             }
+        }
+    }
+
+    private suspend fun awaitDownload(ctx: Context, info: UpdateInfo, id: Long) {
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return
+        val file = apkFile(ctx, info.versionName)
+        while (currentCoroutineContext().isActive) {
+            delay(300)
+            val state = runCatching { queryDownload(dm, id) }.getOrNull()
+            if (state == null) {
+                clearDownloadId(ctx, info.versionName)
+                _status.value = UpdateStatus.Failed(
+                    info,
+                    "Download interrupted. Check your connection and try again."
+                )
+                return
+            }
+            when (state.status) {
+                DownloadManager.STATUS_PENDING,
+                DownloadManager.STATUS_RUNNING,
+                DownloadManager.STATUS_PAUSED -> {
+                    val total = state.total.takeIf { it > 0L } ?: info.sizeBytes
+                    var downloaded = state.downloaded.coerceAtLeast(0L)
+                    if (total > 0L) downloaded = downloaded.coerceAtMost(total)
+                    _status.value = UpdateStatus.Downloading(info, downloaded, total)
+                }
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    if (verifyDownloaded(ctx, dm, id, info)) {
+                        _status.value = UpdateStatus.Ready(info, file)
+                    } else {
+                        if (file.exists()) file.delete()
+                        runCatching { dm.remove(id) }
+                        clearDownloadId(ctx, info.versionName)
+                        _status.value = UpdateStatus.Failed(
+                            info,
+                            "The downloaded file failed verification. Tap Try again."
+                        )
+                    }
+                    return
+                }
+                DownloadManager.STATUS_FAILED -> {
+                    if (file.exists()) file.delete()
+                    runCatching { dm.remove(id) }
+                    clearDownloadId(ctx, info.versionName)
+                    _status.value = UpdateStatus.Failed(info, failureMessage(state.reason))
+                    return
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun failureMessage(reason: Int): String = when (reason) {
+        DownloadManager.ERROR_INSUFFICIENT_SPACE ->
+            "Not enough storage space for the update."
+        DownloadManager.ERROR_DEVICE_NOT_FOUND ->
+            "Storage is unavailable. Free up space and try again."
+        DownloadManager.ERROR_FILE_ERROR,
+        DownloadManager.ERROR_FILE_ALREADY_EXISTS ->
+            "Could not save the update. Tap Try again."
+        DownloadManager.ERROR_UNHANDLED_HTTP_CODE,
+        DownloadManager.ERROR_TOO_MANY_REDIRECTS ->
+            "Download failed. Tap Try again."
+        else ->
+            "Download interrupted. Check your connection and try again."
+    }
+
+    private data class DownloadState(
+        val status: Int,
+        val downloaded: Long,
+        val total: Long,
+        val reason: Int
+    )
+
+    private fun queryDownload(dm: DownloadManager, id: Long): DownloadState? {
+        return dm.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            DownloadState(
+                status = cursor.getInt(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                ),
+                downloaded = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                ),
+                total = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                ),
+                reason = cursor.getInt(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+                )
+            )
         }
     }
 
     fun install(context: Context) {
         val ctx = context.applicationContext
         val ready = _status.value as? UpdateStatus.Ready ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.packageManager.canRequestPackageInstalls()) {
-            pendingPermission = true
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${ctx.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { ctx.startActivity(intent) }.onFailure {
-                _status.value = UpdateStatus.Failed(
-                    ready.info,
-                    "Allow installing unknown apps for Blaze in Settings, then try again."
-                )
-            }
-            return
-        }
-        pendingPermission = false
-        runCatching {
-            val uri = FileProvider.getUriForFile(
-                ctx,
-                "${ctx.packageName}.fileprovider",
-                ready.file
-            )
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        val id = savedDownloadId(ctx, ready.info.versionName)
+        val openedInstaller = runCatching {
+            if (dm == null || id == -1L) return@runCatching false
+            val uri = dm.getUriForDownloadedFile(id) ?: return@runCatching false
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, APK_MIME)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             ctx.startActivity(intent)
-        }.onFailure {
-            _status.value = UpdateStatus.Failed(
-                ready.info,
-                "Could not open the installer. Try downloading again."
-            )
+            true
+        }.getOrDefault(false)
+        if (!openedInstaller) {
+            val opened = runCatching {
+                ctx.startActivity(
+                    Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            }.getOrDefault(false)
+            if (!opened) {
+                _status.value = UpdateStatus.Failed(
+                    ready.info,
+                    "Could not open the update. Open Downloads and tap the Blaze update file."
+                )
+            }
         }
     }
 
-    fun resumeAfterPermission(context: Context) {
-        if (!pendingPermission) return
-        val ctx = context.applicationContext
-        if (_status.value !is UpdateStatus.Ready) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && ctx.packageManager.canRequestPackageInstalls()) {
-            install(ctx)
+    /**
+     * Verifies the APK from DownloadManager's own content handle, so no
+     * storage permission is needed to read the downloaded update.
+     */
+    private fun verifyDownloaded(
+        ctx: Context,
+        dm: DownloadManager,
+        id: Long,
+        info: UpdateInfo
+    ): Boolean {
+        val temp = File(ctx.cacheDir, "update-verify.apk")
+        return try {
+            val descriptor = runCatching { dm.openDownloadedFile(id) }.getOrNull()
+                ?: return false
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                FileOutputStream(temp).use { output -> input.copyTo(output) }
+            }
+            verifyApk(ctx, temp, info)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            if (temp.exists()) temp.delete()
         }
     }
 
@@ -421,13 +524,26 @@ object UpdateManager {
             @Suppress("DEPRECATION")
             pm.getPackageInfo(ctx.packageName, flags)
         }.getOrNull() ?: return false
-        val ownCerts = certDigests(own)
-        val archiveCerts = certDigests(archive)
+        val ownCerts = certDigests(own).ifEmpty { legacyCertDigests(own) }
+        val archiveCerts = certDigests(archive).ifEmpty {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES)
+                }.getOrNull()?.let { legacyCertDigests(it) } ?: emptyList()
+            } else {
+                emptyList()
+            }
+        }
         if (ownCerts.isEmpty() || archiveCerts.isEmpty()) return false
         return ownCerts.any { ownCert ->
             archiveCerts.any { archiveCert -> ownCert.contentEquals(archiveCert) }
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun legacyCertDigests(info: PackageInfo): List<ByteArray> =
+        info.signatures?.map { it.toByteArray() } ?: emptyList()
 
     private fun certDigests(info: PackageInfo): List<ByteArray> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -444,11 +560,24 @@ object UpdateManager {
         }
     }
 
-    private fun apkFile(ctx: Context, version: String): File =
-        File(File(ctx.filesDir, "updates"), "blaze-$version.apk")
+    private fun apkFile(ctx: Context, version: String): File {
+        val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir
+        return File(dir, "Blaze-$version.apk")
+    }
 
     private fun prefs(ctx: Context) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun savedDownloadId(ctx: Context, version: String): Long =
+        prefs(ctx).getLong("download_$version", -1L)
+
+    private fun saveDownloadId(ctx: Context, version: String, id: Long) {
+        prefs(ctx).edit().putLong("download_$version", id).apply()
+    }
+
+    private fun clearDownloadId(ctx: Context, version: String) {
+        prefs(ctx).edit().remove("download_$version").apply()
+    }
 
     private fun shownCount(ctx: Context, version: String): Int =
         prefs(ctx).getInt("shown_$version", 0)

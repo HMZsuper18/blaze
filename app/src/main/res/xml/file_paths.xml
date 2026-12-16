@@ -3,6 +3,5 @@
     <external-path name="blaze" path="blaze/" />
     <external-files-path name="blaze_files" path="blaze/" />
     <files-path name="blaze_thumbnails" path="thumbnails/" />
-    <files-path name="blaze_updates" path="updates/" />
     <external-path name="snaptube" path="snaptube/" />
 </paths>

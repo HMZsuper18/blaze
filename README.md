@@ -29,14 +29,16 @@ and Media3 for playback.
   hardware cannot decode still play picture and sound instead of a black screen,
   and library thumbnails are sampled in software when the system retriever
   cannot decode them.
-- Tajawal font for Arabic and English interface text.
+- Tajawal font for Arabic and English interface text, with balanced vertical
+  metrics so labels and buttons sit centered.
 - Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork
   surface, Slider, IconToggleButtons, FilledIconButton transport controls and
   a ModalBottomSheet volume panel in the yellow Blaze theme.
 - In-app update checker for GitHub Releases: a What's new screen appears up to
-  three times per release (then from the three-dot menu), downloads the APK,
-  verifies its signing certificate matches the installed app, and opens
-  Android's installer without requiring Google Play.
+  three times per release (then from the three-dot menu), downloads the APK
+  through Android's download manager without extra storage or notification
+  permissions, verifies its signing certificate matches the installed app, and
+  opens Android's system installer without requiring Google Play.
 - Display cutout and edge-to-edge safe insets on the main screens, video
   player and music player.
 - Collections for Videos, Photos, Music, SnapTube, unfinished playback, and

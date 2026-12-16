@@ -250,6 +250,31 @@ fun BlazeRoot() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val updateStatus by UpdateManager.status.collectAsState()
+    val showUpdateDialog by UpdateManager.showDialog.collectAsState()
+    val updateMessage by UpdateManager.message.collectAsState()
+
+    LaunchedEffect(Unit) {
+        UpdateManager.checkOnLaunch(context)
+    }
+    LaunchedEffect(updateMessage) {
+        updateMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            UpdateManager.consumeMessage()
+        }
+    }
+
+    if (!criticalReady) {
+        PermissionsGate(onReady = { criticalReady = true })
+        if (showUpdateDialog) {
+            UpdateDialog(
+                status = updateStatus,
+                onDismiss = { UpdateManager.dismissDialog() }
+            )
+        }
+        return
+    }
+
     LaunchedEffect(Unit) {
         delay(2500)
         withContext(Dispatchers.IO) {
@@ -300,25 +325,6 @@ fun BlazeRoot() {
                 tick++
                 delay(1000)
             }
-        }
-    }
-
-    if (!criticalReady) {
-        PermissionsGate(onReady = { criticalReady = true })
-        return
-    }
-
-    val updateStatus by UpdateManager.status.collectAsState()
-    val showUpdateDialog by UpdateManager.showDialog.collectAsState()
-    val updateMessage by UpdateManager.message.collectAsState()
-
-    LaunchedEffect(Unit) {
-        UpdateManager.checkOnLaunch(context)
-    }
-    LaunchedEffect(updateMessage) {
-        updateMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            UpdateManager.consumeMessage()
         }
     }
 

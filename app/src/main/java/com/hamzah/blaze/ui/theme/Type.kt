@@ -1,6 +1,7 @@
 package com.hamzah.blaze.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -15,7 +16,10 @@ val BlazeFontFamily = FontFamily(
     Font(R.font.tajawal_extrabold, FontWeight.ExtraBold)
 )
 
-private fun TextStyle.tajawal() = copy(fontFamily = BlazeFontFamily)
+private fun TextStyle.tajawal() = copy(
+    fontFamily = BlazeFontFamily,
+    platformStyle = PlatformTextStyle(includeFontPadding = true)
+)
 
 private val Default = Typography()
 
@@ -25,22 +29,10 @@ val BlazeTypography = Typography(
     displaySmall = Default.displaySmall.tajawal(),
     headlineLarge = Default.headlineLarge.tajawal(),
     headlineMedium = Default.headlineMedium.tajawal(),
-    headlineSmall = Default.headlineSmall.copy(
-        fontWeight = FontWeight.SemiBold,
-        fontFamily = BlazeFontFamily
-    ),
-    titleLarge = Default.titleLarge.copy(
-        fontWeight = FontWeight.SemiBold,
-        fontFamily = BlazeFontFamily
-    ),
-    titleMedium = Default.titleMedium.copy(
-        fontWeight = FontWeight.SemiBold,
-        fontFamily = BlazeFontFamily
-    ),
-    titleSmall = Default.titleSmall.copy(
-        fontWeight = FontWeight.SemiBold,
-        fontFamily = BlazeFontFamily
-    ),
+    headlineSmall = Default.headlineSmall.tajawal().copy(fontWeight = FontWeight.SemiBold),
+    titleLarge = Default.titleLarge.tajawal().copy(fontWeight = FontWeight.SemiBold),
+    titleMedium = Default.titleMedium.tajawal().copy(fontWeight = FontWeight.SemiBold),
+    titleSmall = Default.titleSmall.tajawal().copy(fontWeight = FontWeight.SemiBold),
     bodyLarge = Default.bodyLarge.tajawal(),
     bodyMedium = Default.bodyMedium.tajawal(),
     bodySmall = Default.bodySmall.tajawal(),
