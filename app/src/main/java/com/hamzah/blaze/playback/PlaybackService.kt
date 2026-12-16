@@ -8,6 +8,7 @@ import android.media.audiofx.LoudnessEnhancer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -24,7 +25,11 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         volumePercent = PlaybackBridge.loadVolume(this)
 
-        val exoPlayer = ExoPlayer.Builder(this)
+        // Let ExoPlayer fall back to another decoder when a device's hardware
+        // decoder refuses a stream; this avoids silent audio with a black picture.
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+        val exoPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

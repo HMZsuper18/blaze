@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -33,12 +36,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
@@ -91,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -120,6 +118,8 @@ import com.hamzah.blaze.util.Storage
 import com.hamzah.blaze.util.ThumbnailStore
 import com.hamzah.blaze.util.UrlExtractor
 import com.hamzah.blaze.util.rememberTrimmedImage
+import com.hamzah.blaze.update.UpdateManager
+import com.hamzah.blaze.update.UpdateStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -308,6 +308,20 @@ fun BlazeRoot() {
         return
     }
 
+    val updateStatus by UpdateManager.status.collectAsState()
+    val showUpdateDialog by UpdateManager.showDialog.collectAsState()
+    val updateMessage by UpdateManager.message.collectAsState()
+
+    LaunchedEffect(Unit) {
+        UpdateManager.checkOnLaunch(context)
+    }
+    LaunchedEffect(updateMessage) {
+        updateMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            UpdateManager.consumeMessage()
+        }
+    }
+
     BackHandler(enabled = selectionMode) {
         clearSelection()
     }
@@ -321,6 +335,7 @@ fun BlazeRoot() {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing
         ) { padding ->
             Box(
                 modifier = Modifier
@@ -449,6 +464,11 @@ fun BlazeRoot() {
                     snaptubeVisible = next
                     menuOpen = false
                     refresh()
+                },
+                updateAvailableVersion = UpdateManager.availableVersion(updateStatus),
+                onCheckForUpdates = {
+                    menuOpen = false
+                    UpdateManager.checkManually(context)
                 }
             )
         }
@@ -622,6 +642,13 @@ fun BlazeRoot() {
         }
     }
 
+    if (showUpdateDialog) {
+        UpdateDialog(
+            status = updateStatus,
+            onDismiss = { UpdateManager.dismissDialog() }
+        )
+    }
+
     if (showNewCollectionForMove) {
         var newName by remember { mutableStateOf("") }
         var newError by remember { mutableStateOf<String?>(null) }
@@ -736,10 +763,13 @@ private fun DownloadsScreen(
             }
         }
 
-        if (collections.isNotEmpty()) {
+        val populatedCollections = collections.filter {
+            CollectionsStore.itemCount(it, downloaded, collections, assignments) > 0
+        }
+        if (populatedCollections.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 CollectionFilterRow(
-                    collections = collections,
+                    collections = populatedCollections,
                     selected = selectedCollectionId,
                     onSelect = onSelectCollection
                 )
@@ -923,7 +953,7 @@ private fun StoragePermissionCard(onGrantAccess: () -> Unit) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Default.Warning,
+                    painterResource(R.drawable.ic_warning),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -1758,6 +1788,9 @@ private fun SelectionBottomBar(
 ) {
     BottomAppBar(
         modifier = modifier.fillMaxWidth(),
+        windowInsets = WindowInsets.safeDrawing.only(
+            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+        ),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Row(
@@ -1768,7 +1801,7 @@ private fun SelectionBottomBar(
         ) {
             IconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
                 Icon(
-                    Icons.Default.Close,
+                    painterResource(R.drawable.ic_cancel),
                     contentDescription = "Clear selection"
                 )
             }
@@ -1806,7 +1839,11 @@ private fun FloatingNavPill(
 ) {
     Box(
         modifier = modifier
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                )
+            )
             .padding(bottom = 16.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1882,16 +1919,22 @@ private fun BlazeTopBar(
     onOpenFolder: () -> Unit,
     onAddLink: () -> Unit,
     snaptubeVisible: Boolean,
-    onToggleSnaptube: () -> Unit
+    onToggleSnaptube: () -> Unit,
+    updateAvailableVersion: String?,
+    onCheckForUpdates: () -> Unit
 ) {
+    val barInsets = WindowInsets.safeDrawing.only(
+        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+    )
     if (selectionMode) {
         TopAppBar(
+            windowInsets = barInsets,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background
             ),
             navigationIcon = {
                 IconButton(onClick = onClearSelection) {
-                    Icon(Icons.Default.Close, contentDescription = "Cancel selection")
+                    Icon(painterResource(R.drawable.ic_cancel), contentDescription = "Cancel selection")
                 }
             },
             title = {
@@ -1915,6 +1958,7 @@ private fun BlazeTopBar(
         ) {
             if (tab == BlazeTab.Downloads) {
                 TopAppBar(
+                    windowInsets = barInsets,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent
@@ -1937,11 +1981,11 @@ private fun BlazeTopBar(
                     },
                     actions = {
                         IconButton(onClick = onAddLink) {
-                            Icon(Icons.Default.Add, contentDescription = "Add link")
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = "Add link")
                         }
                         Box {
                             IconButton(onClick = { onMenuOpenChange(true) }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More")
+                                Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More")
                             }
                             DropdownMenu(
                                 expanded = menuOpen,
@@ -1951,7 +1995,7 @@ private fun BlazeTopBar(
                                     text = { Text("Show SnapTube library") },
                                     leadingIcon = {
                                         Icon(
-                                            Icons.Default.Check,
+                                            painterResource(R.drawable.ic_check),
                                             contentDescription = null,
                                             tint = if (snaptubeVisible) {
                                                 MaterialTheme.colorScheme.primary
@@ -1978,12 +2022,39 @@ private fun BlazeTopBar(
                                         onOpenFolder()
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (updateAvailableVersion != null) {
+                                                "Update available (v$updateAvailableVersion)"
+                                            } else {
+                                                "Check for updates"
+                                            }
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_download),
+                                            contentDescription = null,
+                                            tint = if (updateAvailableVersion != null) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        onMenuOpenChange(false)
+                                        onCheckForUpdates()
+                                    }
+                                )
                             }
                         }
                     }
                 )
             } else {
                 TopAppBar(
+                    windowInsets = barInsets,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent

@@ -126,6 +126,22 @@ object CollectionsStore {
         }
     }
 
+    fun itemCount(
+        collection: MediaCollection,
+        downloaded: List<DownloadedMedia>,
+        collections: List<MediaCollection>,
+        assignments: Map<String, String>
+    ): Int {
+        if (collection.kind == CollectionKind.UNCOMPLETED) {
+            return downloaded.count {
+                it.mediaType == MediaType.VIDEO && it.progress?.isResumable == true
+            }
+        }
+        return downloaded.count {
+            collectionFor(it, collections, assignments) == collection.id
+        }
+    }
+
     fun create(context: Context, name: String, existing: List<MediaCollection>): MediaCollection? = synchronized(lock) {
         val clean = name.trim()
         if (clean.isBlank() || existing.any { it.name.equals(clean, ignoreCase = true) }) return null

@@ -21,8 +21,19 @@ and Media3 for playback.
 - Automatic `yt-dlp` updates from the stable release channel.
 - Built-in player with background playback, picture-in-picture, captions,
   lyrics, playlists, and volume boost.
-- Device-aware ambient mode that disables heavy visual effects on low-end
-  devices or when battery saver is enabled.
+- YouTube-style ambient mode that samples low-resolution frames off the
+  playback surface, blurs and scrims them behind the video with smooth
+  cross-fades, and disables itself on low-end devices or when battery saver is
+  enabled. See [docs/ambience-mode.md](docs/ambience-mode.md).
+- Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork
+  surface, Slider, IconToggleButtons, FilledIconButton transport controls and
+  a ModalBottomSheet volume panel in the yellow Blaze theme.
+- In-app update checker for GitHub Releases: a What's new screen appears up to
+  three times per release (then from the three-dot menu), downloads the APK,
+  verifies its signing certificate matches the installed app, and opens
+  Android's installer without requiring Google Play.
+- Display cutout and edge-to-edge safe insets on the main screens, video
+  player and music player.
 - Collections for Videos, Photos, Music, SnapTube, unfinished playback, and
   user-created groups.
 - Multi-select media with an X clear action and bulk delete.

@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -74,7 +72,7 @@ fun CollectionsScreen(
                     modifier = Modifier.weight(1f)
                 )
                 FilledTonalButton(onClick = { showAdd = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("New")
                 }
@@ -82,15 +80,7 @@ fun CollectionsScreen(
         }
 
         items(collections, key = { it.id }) { collection ->
-            val count = if (collection.kind == CollectionKind.UNCOMPLETED) {
-                downloaded.count {
-                    it.mediaType == MediaType.VIDEO && it.progress?.isResumable == true
-                }
-            } else {
-                downloaded.count {
-                    CollectionsStore.collectionFor(it, collections, assignments) == collection.id
-                }
-            }
+            val count = CollectionsStore.itemCount(collection, downloaded, collections, assignments)
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
