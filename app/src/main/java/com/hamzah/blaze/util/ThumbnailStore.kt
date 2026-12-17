@@ -10,11 +10,15 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import kotlin.math.abs
+import kotlin.math.max
 
 object ThumbnailStore {
     private val extensions = listOf("jpg", "webp", "png")
     private val audioExtensions = setOf("m4a", "mp3", "aac", "opus", "ogg", "wav", "flac")
     private val videoExtensions = setOf("mp4", "mkv", "webm", "3gp", "mov", "m4v")
+    private const val WATCH_THRESHOLD_MS = 30_000L
+    private const val WATCH_UPDATE_STEP_MS = 1_000L
 
     private lateinit var appContext: Context
     private lateinit var directory: File
@@ -30,6 +34,12 @@ object ThumbnailStore {
     }
 
     fun find(folder: File): File? {
+        if (!::directory.isInitialized) return null
+        val watched = watchedFiles(folder).filter { it.isFile && it.length() > 0 }
+        if (watched.isNotEmpty() && sourceOf(folder)?.startsWith("watched") == true) {
+            removeLegacyThumbnails(folder)
+            return watched.maxByOrNull { it.lastModified() }
+        }
         val existing = targetFiles(folder).firstOrNull { it.isFile && it.length() > 0 }
         if (existing != null) {
             removeLegacyThumbnails(folder)
@@ -42,11 +52,41 @@ object ThumbnailStore {
         folder: File,
         url: String?,
         sourceUrl: String? = null,
-        mediaFile: File? = null
+        mediaFile: File? = null,
+        watchedPositionMs: Long? = null
     ): File? {
-        find(folder)?.let { return it }
+        val existing = find(folder)
+        val video = preferredMedia(folder, mediaFile, videoExtensions)
+        val hasOriginalSource = !url.isNullOrBlank() ||
+            youtubeId(sourceUrl) != null ||
+            youtubeId(url) != null
+        if (existing != null) {
+            val source = sourceOf(folder)
+            val watchedMs = watchedPositionMs ?: 0L
+            if (watchedMs > WATCH_THRESHOLD_MS && video != null) {
+                when {
+                    source == "original" -> return existing
+                    source == null && hasOriginalSource -> return existing
+                    source == null || source == "frame" -> {
+                        saveWatchedFrame(folder, mediaFile, watchedMs)?.let { return it }
+                    }
+                    source.startsWith("watched:") -> {
+                        val last = source.removePrefix("watched:").toLongOrNull() ?: 0L
+                        if (abs(watchedMs - last) >= WATCH_UPDATE_STEP_MS) {
+                            saveWatchedFrame(folder, mediaFile, watchedMs)?.let { return it }
+                        }
+                    }
+                }
+            }
+            return existing
+        }
         return save(folder, url, sourceUrl)
             ?: saveEmbeddedArt(folder, mediaFile)
+            ?: if (watchedPositionMs != null && watchedPositionMs > WATCH_THRESHOLD_MS && video != null) {
+                saveWatchedFrame(folder, mediaFile, watchedPositionMs)
+            } else {
+                null
+            }
             ?: saveFrame(folder, mediaFile)
     }
 
@@ -65,13 +105,21 @@ object ThumbnailStore {
         }
         for (candidate in candidates) {
             val saved = fetch(folder, candidate)
-            if (saved != null) return saved
+            if (saved != null) {
+                deleteWatchedFiles(folder)
+                markSource(folder, "original")
+                return saved
+            }
         }
         return null
     }
 
     fun delete(folder: File) {
         targetFiles(folder).forEach { if (it.exists()) it.delete() }
+        deleteWatchedFiles(folder)
+        if (::directory.isInitialized) {
+            runCatching { sourceFile(folder).delete() }
+        }
         removeLegacyThumbnails(folder)
     }
 
@@ -119,6 +167,7 @@ object ThumbnailStore {
         if (!moved) return null
         if (legacy.exists()) legacy.delete()
         if (!legacy.exists()) {
+            markSource(folder, "original")
             runCatching {
                 MediaScannerConnection.scanFile(
                     appContext,
@@ -141,7 +190,13 @@ object ThumbnailStore {
             if (picture.size < 1000) return null
             val target = targetFile(folder, "jpg")
             FileOutputStream(target).use { output -> output.write(picture) }
-            target.takeIf { it.length() > 1000 }
+            if (target.length() > 1000) {
+                deleteWatchedFiles(folder)
+                markSource(folder, "original")
+                target
+            } else {
+                null
+            }
         } catch (_: Throwable) {
             null
         } finally {
@@ -152,28 +207,61 @@ object ThumbnailStore {
     private fun saveFrame(folder: File, mediaFile: File?): File? {
         val video = preferredMedia(folder, mediaFile, videoExtensions)
             ?: return null
+        val target = targetFile(folder, "jpg")
+        val saved = extractFrame(video, null, target) ?: return null
+        deleteWatchedFiles(folder)
+        markSource(folder, "frame")
+        return saved
+    }
+
+    private fun saveWatchedFrame(
+        folder: File,
+        mediaFile: File?,
+        positionMs: Long
+    ): File? {
+        val video = preferredMedia(folder, mediaFile, videoExtensions) ?: return null
+        val target = File(directory, "${key(folder)}-w${System.currentTimeMillis()}.jpg")
+        val saved = extractFrame(video, positionMs, target) ?: return null
+        watchedFiles(folder).filter { it.absolutePath != saved.absolutePath }.forEach {
+            runCatching { it.delete() }
+        }
+        markSource(folder, "watched:$positionMs")
+        return saved
+    }
+
+    private fun extractFrame(video: File, seekMs: Long?, target: File): File? {
         val retriever = MediaMetadataRetriever()
-        return try {
+        try {
             retriever.setDataSource(video.absolutePath)
             val duration = retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()
                 ?: 0L
+            val targetMs = if (seekMs != null) {
+                seekMs.coerceIn(0L, max(0L, duration - 50L))
+            } else {
+                (duration / 10).coerceAtLeast(1L)
+            }
             val frame = retriever.getFrameAtTime(
-                (duration / 10).coerceAtLeast(1L) * 1000L,
+                targetMs * 1000L,
+                if (seekMs != null) {
+                    MediaMetadataRetriever.OPTION_CLOSEST
+                } else {
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                }
+            ) ?: retriever.getFrameAtTime(
+                targetMs * 1000L,
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC
             )
             if (frame != null) {
-                saveThumbnailBitmap(folder, frame)
-                    ?: saveFrameWithSoftwareDecoder(folder, video)
-            } else {
-                saveFrameWithSoftwareDecoder(folder, video)
+                saveThumbnailBitmap(frame, target)?.let { return it }
             }
         } catch (_: Throwable) {
-            saveFrameWithSoftwareDecoder(folder, video)
+            // Fall through to the software decoder.
         } finally {
             runCatching { retriever.release() }
         }
+        return saveFrameWithSoftwareDecoder(video, seekMs, target)
     }
 
     /**
@@ -181,12 +269,18 @@ object ThumbnailStore {
      * (for example AV1 on Huawei phones). NextLib decodes the frame in
      * software with FFmpeg so the library still gets a real thumbnail.
      */
-    private fun saveFrameWithSoftwareDecoder(folder: File, video: File): File? {
+    private fun saveFrameWithSoftwareDecoder(
+        video: File,
+        seekMs: Long?,
+        target: File
+    ): File? {
         val retriever = MediaThumbnailRetriever()
         return try {
             retriever.setDataSource(video.absolutePath)
             val duration = retriever.durationMillis
-            val seekUs = if (duration > 0L) {
+            val seekUs = if (seekMs != null) {
+                seekMs.coerceIn(0L, max(0L, duration - 50L)) * 1000L
+            } else if (duration > 0L) {
                 (duration / 10).coerceAtLeast(1L) * 1000L
             } else {
                 0L
@@ -195,7 +289,7 @@ object ThumbnailStore {
                 ?: retriever.getFrameAtTime(0L)
                 ?: retriever.getFrameAtIndex(0)
                 ?: return null
-            saveThumbnailBitmap(folder, frame)
+            saveThumbnailBitmap(frame, target)
         } catch (_: Throwable) {
             null
         } finally {
@@ -203,7 +297,7 @@ object ThumbnailStore {
         }
     }
 
-    private fun saveThumbnailBitmap(folder: File, frame: Bitmap): File? {
+    private fun saveThumbnailBitmap(frame: Bitmap, target: File): File? {
         val longest = maxOf(frame.width, frame.height).coerceAtLeast(1)
         val scale = 512f / longest
         val outputFrame = if (scale < 1f) {
@@ -217,9 +311,19 @@ object ThumbnailStore {
             frame
         }
         return try {
-            val target = targetFile(folder, "jpg")
-            FileOutputStream(target).use { output ->
+            target.parentFile?.mkdirs()
+            val part = File(target.parentFile, target.name + ".part")
+            FileOutputStream(part).use { output ->
                 outputFrame.compress(Bitmap.CompressFormat.JPEG, 85, output)
+            }
+            if (part.length() <= 0L) {
+                part.delete()
+                return null
+            }
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
             }
             target.takeIf { it.length() > 0 }
         } finally {
@@ -287,10 +391,41 @@ object ThumbnailStore {
         return extensions.map { targetFile(folder, it) }
     }
 
+    private fun watchedFiles(folder: File): List<File> {
+        check(::directory.isInitialized) { "ThumbnailStore has not been initialized" }
+        val prefix = key(folder) + "-w"
+        return directory.listFiles()?.filter {
+            it.isFile && it.name.startsWith(prefix) && it.extension == "jpg"
+        }.orEmpty()
+    }
+
+    private fun deleteWatchedFiles(folder: File) {
+        if (!::directory.isInitialized) return
+        watchedFiles(folder).forEach { runCatching { it.delete() } }
+    }
+
     private fun targetFile(folder: File, extension: String): File {
         check(::directory.isInitialized) { "ThumbnailStore has not been initialized" }
         directory.mkdirs()
         return File(directory, "${key(folder)}.$extension")
+    }
+
+    private fun sourceFile(folder: File): File {
+        check(::directory.isInitialized) { "ThumbnailStore has not been initialized" }
+        directory.mkdirs()
+        return File(directory, "${key(folder)}.source")
+    }
+
+    private fun sourceOf(folder: File): String? {
+        if (!::directory.isInitialized) return null
+        val file = sourceFile(folder)
+        if (!file.isFile) return null
+        return runCatching { file.readText().trim().takeIf { it.isNotEmpty() } }.getOrNull()
+    }
+
+    private fun markSource(folder: File, source: String) {
+        if (!::directory.isInitialized) return
+        runCatching { sourceFile(folder).writeText(source) }
     }
 
     private fun key(folder: File): String {

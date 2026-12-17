@@ -86,7 +86,7 @@ object DirectTranscoder {
             val encoderFormat = MediaFormat.createVideoFormat(VIDEO_MIME, width, height).apply {
                 setInteger(MediaFormat.KEY_BIT_RATE, plan.videoBitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 6)
                 setInteger(
                     MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface

@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.Uri
 import android.util.Log
+import com.hamzah.blaze.data.CompressionMetadata
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -162,6 +163,11 @@ object VideoCompressor {
                 return@withContext CompressionOutcome.Failed(file.name, "Could not replace the file")
             }
             VideoProbe.invalidate(file)
+            CompressionMetadata.invalidate(file)
+            CompressionMetadata.markCompressed(
+                file.parentFile,
+                CompressionMetadata.hasBlazeOnlyAudio(file)
+            )
             CompressionOutcome.Compressed(
                 fileName = file.name,
                 originalBytes = originalSize,
@@ -193,7 +199,7 @@ object VideoCompressor {
         val videoSettings = VideoEncoderSettings.Builder()
             .setBitrate(plan.videoBitrate)
             .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            .setiFrameIntervalSeconds(4f)
+            .setiFrameIntervalSeconds(6f)
             .build()
         val audioSettings = AudioEncoderSettings.Builder()
             .setBitrate(96_000)

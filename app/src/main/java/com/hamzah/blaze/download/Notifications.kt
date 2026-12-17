@@ -198,6 +198,17 @@ object Notifications {
         notifySafely(context, COMPRESSION_COMPLETE_ID, builder.build())
     }
 
+    fun compatibilityFinished(context: Context, summary: String) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
+            .setSmallIcon(R.drawable.ic_stat_blaze)
+            .setContentTitle("Videos ready for other apps")
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+        notifySafely(context, COMPRESSION_COMPLETE_ID, builder.build())
+    }
+
     fun cancelCompressionProgress(context: Context) {
         runCatching {
             NotificationManagerCompat.from(context).cancel(COMPRESSION_PROGRESS_ID)

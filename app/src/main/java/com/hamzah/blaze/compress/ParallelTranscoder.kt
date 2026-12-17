@@ -2,10 +2,8 @@ package com.hamzah.blaze.compress
 
 import android.app.ActivityManager
 import android.content.Context
-import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -15,7 +13,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.ByteBuffer
 import java.util.UUID
 
 /**
@@ -27,7 +24,6 @@ import java.util.UUID
 object ParallelTranscoder {
     private const val TAG = "BlazeCompress"
     private const val AUDIO_BITRATE = "36k"
-    private const val JOIN_BUFFER_BYTES = 8 * 1024 * 1024
     private const val TEMP_PREFIX = ".blaze-hevc-"
 
     private data class Segment(
@@ -141,19 +137,6 @@ object ParallelTranscoder {
             val segmentsDoneAt = SystemClock.elapsedRealtime()
             Log.i(TAG, "Encoded ${segments.size} segment(s) in ${segmentsDoneAt - startedAt}ms")
 
-            val videoFile = if (segmentFiles.size == 1) {
-                segmentFiles[0]
-            } else {
-                val joined = File(tempDir, "$tempBase-video.mp4")
-                tempFiles += joined
-                withContext(Dispatchers.IO) {
-                    joinVideoSegments(segmentFiles, cuts, info.rotationDegrees, joined)
-                }
-                joined
-            }
-            val joinDoneAt = SystemClock.elapsedRealtime()
-            Log.i(TAG, "Joined video in ${joinDoneAt - segmentsDoneAt}ms")
-
             val audioDeferred = audioJob
             if (audioDeferred != null) {
                 val audioResult = audioDeferred.await()
@@ -167,40 +150,55 @@ object ParallelTranscoder {
                 if (!opus.isFile || opus.length() <= 0L) {
                     throw IllegalStateException("Opus audio output is empty")
                 }
-                val mux = FfmpegCli.run(
-                    appContext,
-                    listOf(
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-y",
-                        "-i",
-                        videoFile.absolutePath,
-                        "-i",
-                        opus.absolutePath,
-                        "-map",
-                        "0:v:0",
-                        "-map",
-                        "1:a:0",
-                        "-c",
-                        "copy",
-                        output.absolutePath
-                    )
+            }
+            val concatList = File(tempDir, "$tempBase-concat.txt")
+            tempFiles += concatList
+            concatList.writeText(
+                buildString {
+                    segmentFiles.forEach { segment ->
+                        val escaped = segment.absolutePath.replace("'", "'\\''")
+                        append("file '").append(escaped).append("'\n")
+                    }
+                }
+            )
+            val muxArgs = mutableListOf(
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                concatList.absolutePath
+            )
+            val opus = audioFile
+            if (opus != null) {
+                muxArgs += listOf(
+                    "-i",
+                    opus.absolutePath,
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-c",
+                    "copy",
+                    output.absolutePath
                 )
-                if (mux.isFailure) {
-                    val error = mux.exceptionOrNull()
-                    if (error is CancellationException) throw error
-                    throw error ?: IllegalStateException("Audio mux failed")
-                }
             } else {
-                if (output.exists()) output.delete()
-                if (!videoFile.renameTo(output)) {
-                    videoFile.copyTo(output, overwrite = true)
-                }
+                muxArgs += listOf("-c", "copy", output.absolutePath)
+            }
+            val mux = FfmpegCli.run(appContext, muxArgs)
+            if (mux.isFailure) {
+                val error = mux.exceptionOrNull()
+                if (error is CancellationException) throw error
+                throw error ?: IllegalStateException("Video concat/mux failed")
             }
             Log.i(
                 TAG,
-                "Finished mux in ${SystemClock.elapsedRealtime() - startedAt}ms"
+                "Joined and muxed in ${SystemClock.elapsedRealtime() - segmentsDoneAt}ms, total " +
+                    "${SystemClock.elapsedRealtime() - startedAt}ms"
             )
             runCatching { onProgress(100) }
             Result.success(Unit)
@@ -288,80 +286,6 @@ object ParallelTranscoder {
                 (endUs - startUs).coerceAtLeast(1L)
             }
             Segment(startUs, endUs, segmentDurationUs)
-        }
-    }
-
-    private fun joinVideoSegments(
-        segmentFiles: List<File>,
-        cuts: List<Long>,
-        rotationDegrees: Int,
-        joined: File
-    ) {
-        val muxer = MediaMuxer(joined.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        var muxerStarted = false
-        var muxerStopped = false
-        try {
-            if (rotationDegrees != 0) {
-                muxer.setOrientationHint(((rotationDegrees % 360) + 360) % 360)
-            }
-            val buffer = ByteBuffer.allocateDirect(JOIN_BUFFER_BYTES)
-            val info = MediaCodec.BufferInfo()
-            var trackIndex = -1
-            var referenceCsd: ByteArray? = null
-            for (index in segmentFiles.indices) {
-                val extractor = MediaExtractor()
-                try {
-                    extractor.setDataSource(segmentFiles[index].absolutePath)
-                    if (extractor.trackCount <= 0) {
-                        throw IllegalStateException("Segment ${index + 1} has no video track")
-                    }
-                    extractor.selectTrack(0)
-                    val format = extractor.getTrackFormat(0)
-                    val csd = format.getByteBuffer("csd-0")
-                    val csdBytes = csd?.let { source ->
-                        val dup = source.duplicate()
-                        ByteArray(dup.remaining()).also { dup.get(it) }
-                    }
-                    if (index == 0) {
-                        referenceCsd = csdBytes
-                        trackIndex = muxer.addTrack(format)
-                        muxer.start()
-                        muxerStarted = true
-                    } else if (referenceCsd != null && csdBytes != null &&
-                        !referenceCsd.contentEquals(csdBytes)
-                    ) {
-                        throw IllegalStateException("Segment codec config changed")
-                    }
-                    val offsetUs = cuts.getOrElse(index) { 0L }
-                    while (true) {
-                        buffer.clear()
-                        val size = extractor.readSampleData(buffer, 0)
-                        if (size < 0) break
-                        val sampleTimeUs = extractor.sampleTime
-                        if (sampleTimeUs >= 0L) {
-                            buffer.position(0)
-                            buffer.limit(size)
-                            val flags = if (
-                                extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
-                            ) {
-                                MediaCodec.BUFFER_FLAG_KEY_FRAME
-                            } else {
-                                0
-                            }
-                            info.set(0, size, sampleTimeUs + offsetUs, flags)
-                            muxer.writeSampleData(trackIndex, buffer, info)
-                        }
-                        extractor.advance()
-                    }
-                } finally {
-                    runCatching { extractor.release() }
-                }
-            }
-            if (!muxerStarted) throw IllegalStateException("No video segments to join")
-            muxer.stop()
-            muxerStopped = true
-        } finally {
-            if (!muxerStopped) runCatching { muxer.release() } else runCatching { muxer.release() }
         }
     }
 

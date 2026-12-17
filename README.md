@@ -33,14 +33,18 @@ and Media3 for playback.
   split into parallel hardware-encoded segments and muxed with compact Opus
   audio in MP4, cutting files by at least half for typical downloads and
   finishing much faster; audio uses Opus so some compressed clips may only
-  play in Blaze. Videos that are already efficient are skipped instantly, the
-  progress banner advances past skipped clips, and compression can be canceled
-  from the banner or the notification. A matching item in the three-dot menu
-  compresses existing videos in the background.
+  play in Blaze. Selecting compressed videos shows a Decompress action that
+  stream-copies the HEVC picture and converts the audio to AAC so the file
+  plays in other galleries and players. Videos that are already efficient are
+  skipped instantly, the progress banner advances past skipped clips, and
+  compression can be canceled from the banner or the notification. A matching
+  item in the three-dot menu compresses existing videos in the background.
 - Library filter tabs for All, Uncompleted and Unwatched videos alongside
   SnapTube and custom collections. Playback inside the last 90 seconds counts
   as finished, and watched positions saved by other Android players (standard
   MediaStore bookmarks, exported VLC databases and Kodi) are imported.
+- Videos without an original thumbnail use their last watched frame as the
+  library thumbnail once more than 30 seconds have been watched.
 - Rounded watched-progress pills on library cards and smooth tab/card/progress
   animations.
 - Player gestures match YouTube: double-tap either side to skip 10 seconds with

@@ -22,12 +22,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -876,8 +872,8 @@ fun PlayerScreen(
                 ) {
                     AnimatedVisibility(
                         visible = volumeOpen,
-                        enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                        enter = fadeIn(tween(200, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
                     ) {
                         Column {
                             VolumePanel(
@@ -1095,16 +1091,8 @@ private fun SpeedBoostOverlay(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(110)) +
-            scaleIn(
-                initialScale = 0.82f,
-                animationSpec = tween(190, easing = FastOutSlowInEasing)
-            ),
-        exit = fadeOut(tween(150)) +
-            scaleOut(
-                targetScale = 0.9f,
-                animationSpec = tween(150, easing = FastOutSlowInEasing)
-            )
+        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(tween(150, easing = FastOutSlowInEasing))
     ) {
         Box(
             modifier = Modifier

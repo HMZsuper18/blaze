@@ -5,6 +5,7 @@ import android.media.MediaScannerConnection
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -118,7 +119,10 @@ import com.hamzah.blaze.ShareActivity
 import com.hamzah.blaze.R
 import com.hamzah.blaze.compress.CompressionScheduler
 import com.hamzah.blaze.compress.CompressionUiState
+import com.hamzah.blaze.compress.DecompressionQueue
+import com.hamzah.blaze.compress.DecompressionUiState
 import com.hamzah.blaze.compress.MediaCompression
+import com.hamzah.blaze.data.CompressionMetadata
 import com.hamzah.blaze.data.DownloadRecord
 import com.hamzah.blaze.data.ExternalProgressImporter
 import com.hamzah.blaze.data.CollectionKind
@@ -257,6 +261,17 @@ fun BlazeRoot() {
     var uncompressedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
     var snaptubeVisible by remember { mutableStateOf(SnaptubeImporter.isDirectLibraryEnabled(context)) }
     val compressionState by MediaCompression.state.collectAsState()
+    val decompressionState by DecompressionQueue.state.collectAsState()
+    val compressedSelectedPaths = remember(downloaded, selectedFolders) {
+        if (selectedFolders.isEmpty()) {
+            emptyList()
+        } else {
+            downloaded.filter {
+                it.folder.absolutePath in selectedFolders &&
+                    CompressionMetadata.isBlazeCompressed(it)
+            }.map { it.mainFile.absolutePath }
+        }
+    }
 
     fun refresh() {
         scope.launch {
@@ -329,7 +344,13 @@ fun BlazeRoot() {
             items.forEach { item ->
                 if (item.thumbnailFile == null) {
                     val url = item.thumbnailUrl ?: thumbnails[item.folder.absolutePath]
-                    ThumbnailStore.ensure(item.folder, url, item.sourceUrl, item.mainFile)
+                    ThumbnailStore.ensure(
+                        item.folder,
+                        url,
+                        item.sourceUrl,
+                        item.mainFile,
+                        item.progress?.positionMs
+                    )
                 }
             }
             items.filter { it.mediaType == MediaType.AUDIO }.forEach { item ->
@@ -388,22 +409,9 @@ fun BlazeRoot() {
                     .padding(padding)
                     .fillMaxSize()
             ) {
-            AnimatedContent(
+            Crossfade(
                 targetState = tab,
-                transitionSpec = {
-                    val forward = targetState.ordinal > initialState.ordinal
-                    (
-                        fadeIn(tween(280)) +
-                            slideInHorizontally(
-                                tween(340, easing = LinearOutSlowInEasing)
-                            ) { width -> if (forward) width / 9 else -width / 9 }
-                        ) togetherWith (
-                        fadeOut(tween(190)) +
-                            slideOutHorizontally(tween(240)) { width ->
-                                if (forward) -width / 11 else width / 11
-                            }
-                        )
-                },
+                animationSpec = tween(300, easing = FastOutSlowInEasing),
                 label = "BlazeTab"
             ) { activeTab ->
             when (activeTab) {
@@ -425,6 +433,7 @@ fun BlazeRoot() {
                     records = records,
                     downloaded = downloaded,
                     compressionState = compressionState,
+                    decompressionState = decompressionState,
                     collections = collections,
                     assignments = assignments,
                     selectedCollectionId = selectedCollectionId,
@@ -551,52 +560,48 @@ fun BlazeRoot() {
             )
         }
 
-        AnimatedContent(
-            targetState = selectionMode,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            transitionSpec = {
-                (
-                    fadeIn(tween(240)) +
-                        slideInVertically(
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) { it / 3 } +
-                        scaleIn(
-                            initialScale = 0.92f,
-                            animationSpec = spring(
-                                dampingRatio = 0.82f,
-                                stiffness = 420f
-                            )
-                        )
-                    ) togetherWith (
-                    fadeOut(tween(160)) +
-                        slideOutVertically(tween(220)) { it / 4 } +
-                        scaleOut(targetScale = 0.94f, animationSpec = tween(180))
-                    )
+        BottomPill(
+            selectedTab = tab,
+            onSelectTab = { destination ->
+                if (tab != destination) {
+                    clearSelection()
+                    tab = destination
+                }
             },
-            label = "bottomBarMode"
-        ) { selecting ->
-            if (selecting) {
-                SelectionBottomBar(
-                    count = selectedFolders.size,
-                    onClear = { clearSelection() },
-                    onDelete = { showDeleteSelectedDialog = true },
-                    onMove = {
-                        moveTargets = selectedFolders
-                        showMoveDialog = true
-                    }
-                )
-            } else {
-                FloatingNavPill(
-                    selectedTab = tab,
-                    onSelect = { destination ->
-                        if (tab != destination) {
-                            clearSelection()
-                            tab = destination
-                        }
-                    }
-                )
-            }
-        }
+            selectionCount = if (selectionMode) selectedFolders.size else 0,
+            onClearSelection = { clearSelection() },
+            onDeleteSelection = { showDeleteSelectedDialog = true },
+            onMoveSelection = {
+                moveTargets = selectedFolders
+                showMoveDialog = true
+            },
+            decompressCount = compressedSelectedPaths.size,
+            decompressEnabled = !compressionState.active && !decompressionState.active,
+            onDecompressSelection = {
+                val targets = downloaded.filter {
+                    it.folder.absolutePath in selectedFolders &&
+                        CompressionMetadata.isBlazeCompressed(it)
+                }
+                if (targets.isNotEmpty()) {
+                    val added = DecompressionQueue.enqueue(
+                        context,
+                        targets.map { it.mainFile.absolutePath }
+                    )
+                    val label = if (added == 1) "1 video" else "$added videos"
+                    Toast.makeText(
+                        context,
+                        if (added > 0) {
+                            "Making $label compatible in the background"
+                        } else {
+                            "Videos are already queued"
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    clearSelection()
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 
     if (showAddLinkDialog) {
@@ -814,6 +819,7 @@ private fun DownloadsScreen(
     records: List<DownloadRecord>,
     downloaded: List<DownloadedMedia>,
     compressionState: CompressionUiState,
+    decompressionState: DecompressionUiState,
     collections: List<MediaCollection>,
     assignments: Map<String, String>,
     selectedCollectionId: String?,
@@ -868,6 +874,14 @@ private fun DownloadsScreen(
         if (!hasStorage) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 StoragePermissionCard(onGrantAccess)
+            }
+        }
+
+        if (decompressionState.active) {
+            item(key = "decompression-banner", span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.animateItem()) {
+                    DecompressionBanner(decompressionState)
+                }
             }
         }
 
@@ -968,24 +982,10 @@ private fun DownloadsScreen(
                 key = { it.folder.absolutePath },
                 contentType = { "downloaded" }
             ) { item ->
-                AnimatedContent(
+                Crossfade(
                     targetState = gridMode,
                     modifier = Modifier.animateItem(),
-                    transitionSpec = {
-                        (
-                            fadeIn(tween(240)) +
-                                scaleIn(
-                                    initialScale = 0.96f,
-                                    animationSpec = tween(240, easing = FastOutSlowInEasing)
-                                )
-                            ) togetherWith (
-                            fadeOut(tween(160)) +
-                                scaleOut(
-                                    targetScale = 0.98f,
-                                    animationSpec = tween(160)
-                                )
-                            )
-                    },
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
                     label = "mediaCardLayout"
                 ) { isGrid ->
                     if (isGrid) {
@@ -1727,12 +1727,23 @@ private fun MediaArt(item: DownloadedMedia, wide: Boolean = false) {
         item.folder.absolutePath,
         item.thumbnailFile,
         item.thumbnailUrl,
+        item.progress?.positionMs,
+        item.progress?.updatedAt,
         failedModel
     ) {
-        if (value == null || value === failedModel) {
-            value = withContext(Dispatchers.IO) {
-                ThumbnailStore.ensure(item.folder, null, item.sourceUrl, item.mainFile)
-            }
+        val ensured = withContext(Dispatchers.IO) {
+            ThumbnailStore.ensure(
+                item.folder,
+                null,
+                item.sourceUrl,
+                item.mainFile,
+                item.progress?.positionMs
+            )
+        }
+        if (ensured != null) {
+            value = ensured
+        } else if (value === failedModel) {
+            value = null
         }
     }
     val broken = model != null && model === failedModel
@@ -1968,13 +1979,19 @@ private fun statusColor(status: DownloadStatus): Color {
 }
 
 @Composable
-private fun SelectionBottomBar(
-    count: Int,
-    onClear: () -> Unit,
-    onDelete: () -> Unit,
-    onMove: () -> Unit,
+private fun BottomPill(
+    selectedTab: BlazeTab,
+    onSelectTab: (BlazeTab) -> Unit,
+    selectionCount: Int,
+    onClearSelection: () -> Unit,
+    onDeleteSelection: () -> Unit,
+    onMoveSelection: () -> Unit,
+    decompressCount: Int,
+    decompressEnabled: Boolean,
+    onDecompressSelection: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val selecting = selectionCount > 0
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1983,148 +2000,155 @@ private fun SelectionBottomBar(
                     WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
                 )
             )
-            .padding(horizontal = 12.dp, vertical = 0.dp)
+            .padding(horizontal = 12.dp)
             .padding(bottom = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .then(if (selecting) Modifier.fillMaxWidth() else Modifier)
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = 0.84f,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    alignment = Alignment.Center
+                ),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 3.dp,
             shadowElevation = 8.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-            IconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    painterResource(R.drawable.ic_cancel),
-                    contentDescription = "Clear selection"
-                )
-            }
-            Text(
-                "$count selected",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                onClick = onDelete,
-                enabled = count > 0,
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                )
-            ) {
-                Text("Delete")
-            }
-            Spacer(Modifier.width(4.dp))
-            Button(
-                onClick = onMove,
-                enabled = count > 0
-            ) {
-                Text("Move")
-            }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FloatingNavPill(
-    selectedTab: BlazeTab,
-    onSelect: (BlazeTab) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                )
-            )
-            .padding(bottom = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PillTabs.forEach { destination ->
-                    val selected = selectedTab == destination
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing),
-                        label = "navPillColor"
-                    )
-                    val itemColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(260, easing = FastOutSlowInEasing),
-                        label = "navItemColor"
-                    )
-                    val itemScale by animateFloatAsState(
-                        targetValue = if (selected) 1f else 0.94f,
-                        animationSpec = spring(
-                            dampingRatio = 0.78f,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "navItemScale"
-                    )
+            Crossfade(
+                targetState = selecting,
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                label = "bottomPillContent"
+            ) { isSelecting ->
+                if (!isSelecting) {
                     Row(
-                        modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = itemScale
-                                scaleY = itemScale
-                            }
-                            .clip(CircleShape)
-                            .clickable { onSelect(destination) }
-                            .background(pillColor)
-                            .padding(horizontal = 26.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            painter = painterResource(
-                                if (destination == BlazeTab.Downloads) {
-                                    R.drawable.ic_media
+                        PillTabs.forEach { destination ->
+                            val selected = selectedTab == destination
+                            val pillColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
                                 } else {
-                                    R.drawable.ic_folder
-                                }
-                            ),
-                            contentDescription = null,
-                            tint = itemColor,
-                            modifier = Modifier.size(22.dp)
-                        )
+                                    Color.Transparent
+                                },
+                                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                label = "navPillColor"
+                            )
+                            val itemColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                label = "navItemColor"
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { onSelectTab(destination) }
+                                    .background(pillColor)
+                                    .padding(horizontal = 26.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (destination == BlazeTab.Downloads) {
+                                            R.drawable.ic_media
+                                        } else {
+                                            R.drawable.ic_folder
+                                        }
+                                    ),
+                                    contentDescription = null,
+                                    tint = itemColor,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    destination.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = itemColor
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .height(50.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onClearSelection, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                painterResource(R.drawable.ic_cancel),
+                                contentDescription = "Clear selection",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         Text(
-                            destination.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = itemColor
+                            "$selectionCount selected",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 4.dp)
                         )
+                        if (decompressCount > 0) {
+                            TextButton(
+                                onClick = onDecompressSelection,
+                                enabled = decompressEnabled,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    "Decompress",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = onDeleteSelection,
+                            enabled = selectionCount > 0,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text(
+                                "Delete",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.width(2.dp))
+                        Button(
+                            onClick = onMoveSelection,
+                            enabled = selectionCount > 0,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.height(38.dp)
+                        ) {
+                            Text(
+                                "Move",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
-
 
 @Composable
 private fun CompressionBanner(state: CompressionUiState) {
@@ -2200,6 +2224,75 @@ private fun CompressionBanner(state: CompressionUiState) {
 }
 
 @Composable
+private fun DecompressionBanner(state: DecompressionUiState) {
+    val context = LocalContext.current
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            ),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_compress),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Making videos compatible",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "${state.overallProgress}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            BlazeLinearProgress(
+                progress = state.overallProgress / 100f,
+                modifier = Modifier.fillMaxWidth(),
+                height = 6.dp
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildString {
+                        append(state.currentTitle ?: "Preparing…")
+                        if (state.total > 0) {
+                            append(" • ")
+                            append((state.processed + 1).coerceAtMost(state.total))
+                            append(" of ")
+                            append(state.total)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { DecompressionQueue.cancel(context) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BlazeTopBar(
     selectionMode: Boolean,
     selectedCount: Int,
@@ -2220,20 +2313,10 @@ private fun BlazeTopBar(
     val barInsets = WindowInsets.safeDrawing.only(
         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
     )
-    AnimatedContent(
+    Crossfade(
         targetState = selectionMode,
         modifier = Modifier.fillMaxWidth(),
-        transitionSpec = {
-            (
-                fadeIn(tween(240)) +
-                    slideInVertically(
-                        tween(280, easing = FastOutSlowInEasing)
-                    ) { -it / 6 }
-                ) togetherWith (
-                fadeOut(tween(160)) +
-                    slideOutVertically(tween(200)) { -it / 8 }
-                )
-        },
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
         label = "topBarSelection"
     ) { selecting ->
     if (selecting) {
@@ -2266,19 +2349,9 @@ private fun BlazeTopBar(
                     )
                 )
         ) {
-            AnimatedContent(
+            Crossfade(
                 targetState = tab,
-                transitionSpec = {
-                    (
-                        fadeIn(tween(240)) +
-                            slideInVertically(
-                                tween(280, easing = FastOutSlowInEasing)
-                            ) { -it / 10 }
-                        ) togetherWith (
-                        fadeOut(tween(150)) +
-                            slideOutVertically(tween(190)) { -it / 12 }
-                        )
-                },
+                animationSpec = tween(240, easing = FastOutSlowInEasing),
                 label = "topBarTab"
             ) { activeTab ->
             if (activeTab == BlazeTab.Downloads) {

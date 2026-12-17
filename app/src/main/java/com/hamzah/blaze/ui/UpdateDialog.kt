@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -72,11 +71,6 @@ fun UpdateDialog(
         animationSpec = tween(280, easing = FastOutSlowInEasing),
         label = "updateDialogFade"
     )
-    val dialogScale by animateFloatAsState(
-        targetValue = if (shown) 1f else 0.92f,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
-        label = "updateDialogScale"
-    )
     val dimAlpha by animateFloatAsState(
         targetValue = if (shown) 0.55f else 0f,
         animationSpec = tween(260, easing = FastOutSlowInEasing),
@@ -105,8 +99,6 @@ fun UpdateDialog(
                     .fillMaxHeight(0.94f)
                     .graphicsLayer {
                         alpha = dialogFade
-                        scaleX = dialogScale
-                        scaleY = dialogScale
                     },
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
