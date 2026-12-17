@@ -95,6 +95,9 @@ object DirectTranscoder {
                     MediaFormat.KEY_BITRATE_MODE,
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
                 )
+                // Keep the source colour description so hardware conversion does
+                // not shift hues or crush shadows on the re-encoded video.
+                copyColorMetadata(inVideoFormat, this)
             }
             val enc = MediaCodec.createEncoderByType(VIDEO_MIME)
             encoder = enc
@@ -212,7 +215,11 @@ object DirectTranscoder {
                     progressed = true
                 }
 
-                if (!progressed) Thread.sleep(1)
+                if (!progressed) {
+                    // A short park keeps all three encoders responsive without
+                    // burning a full millisecond when the pipeline is waiting.
+                    java.util.concurrent.locks.LockSupport.parkNanos(350_000L)
+                }
             }
 
             if (!muxerStarted) return@withContext unsupported("Encoder produced no format")
@@ -237,6 +244,19 @@ object DirectTranscoder {
                 runCatching { muxer.release() }
             }
             runCatching { extractor?.release() }
+        }
+    }
+
+    private fun copyColorMetadata(source: MediaFormat, target: MediaFormat) {
+        val keys = arrayOf(
+            "color-standard",
+            "color-transfer",
+            "color-range",
+            "color-space"
+        )
+        for (key in keys) {
+            val value = source.optInt(key, 0)
+            if (value != 0) runCatching { target.setInteger(key, value) }
         }
     }
 

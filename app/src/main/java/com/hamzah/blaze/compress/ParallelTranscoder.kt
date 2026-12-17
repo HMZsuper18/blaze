@@ -231,7 +231,7 @@ object ParallelTranscoder {
     }
 
     private fun chooseSegmentCount(context: Context, info: VideoTrackInfo): Int {
-        if (info.durationMs < 90_000L) return 1
+        if (info.durationMs < 20_000L) return 1
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val lowRam = activityManager?.isLowRamDevice == true
         val memoryClass = activityManager?.memoryClass ?: 128
@@ -239,9 +239,8 @@ object ParallelTranscoder {
         if (lowRam || memoryClass < 128 || cores < 4) return 1
         return when {
             info.shortSide <= 540 && cores >= 6 && memoryClass >= 192 &&
-                info.durationMs >= 150_000L -> 3
-            cores >= 6 && info.durationMs >= 90_000L -> 2
-            cores >= 4 && info.durationMs >= 90_000L -> 2
+                info.durationMs >= 60_000L -> 3
+            info.durationMs >= 20_000L -> 2
             else -> 1
         }
     }

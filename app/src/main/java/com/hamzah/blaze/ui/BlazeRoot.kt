@@ -15,7 +15,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -48,6 +51,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -100,13 +104,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
@@ -409,12 +416,12 @@ fun BlazeRoot() {
                     .padding(padding)
                     .fillMaxSize()
             ) {
-            Crossfade(
-                targetState = tab,
-                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                label = "BlazeTab"
-            ) { activeTab ->
-            when (activeTab) {
+            FadeInOnKey(
+                key = tab,
+                modifier = Modifier.fillMaxSize(),
+                durationMillis = 190
+            ) {
+            when (tab) {
                 BlazeTab.Collections -> {
                     CollectionsScreen(
                         collections = collections,
@@ -982,13 +989,12 @@ private fun DownloadsScreen(
                 key = { it.folder.absolutePath },
                 contentType = { "downloaded" }
             ) { item ->
-                Crossfade(
-                    targetState = gridMode,
+                FadeInOnKey(
+                    key = gridMode,
                     modifier = Modifier.animateItem(),
-                    animationSpec = tween(240, easing = FastOutSlowInEasing),
-                    label = "mediaCardLayout"
-                ) { isGrid ->
-                    if (isGrid) {
+                    durationMillis = 180
+                ) {
+                    if (gridMode) {
                         DownloadedGridCard(
                             item = item,
                             selected = item.folder.absolutePath in selectedFolders,
@@ -1316,10 +1322,7 @@ private fun DownloadCard(
     val thumbnailModel = rememberTrimmedImage(record.thumbnail)
     Card(
         modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = tween(320, easing = FastOutSlowInEasing)
-            ),
+            .fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
@@ -1532,9 +1535,6 @@ private fun DownloadedCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = tween(320, easing = FastOutSlowInEasing)
-            )
             .combinedClickable(
                 onClick = onPlay,
                 onLongClick = onMove
@@ -1648,9 +1648,6 @@ private fun DownloadedGridCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = tween(320, easing = FastOutSlowInEasing)
-            )
             .combinedClickable(
                 onClick = onPlay,
                 onLongClick = onMove
@@ -1979,6 +1976,33 @@ private fun statusColor(status: DownloadStatus): Color {
 }
 
 @Composable
+private fun FadeInOnKey(
+    key: Any?,
+    modifier: Modifier = Modifier,
+    durationMillis: Int = 180,
+    content: @Composable () -> Unit
+) {
+    // A lightweight fade-in for the new content only. Keeping one composition
+    // avoids Crossfade/AnimatedContent clipping and avoids composing two heavy
+    // screens (or two copies of every card) at the same time.
+    val alpha = remember(key) { Animatable(0f) }
+    LaunchedEffect(alpha) {
+        alpha.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = durationMillis,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+    Box(
+        modifier = modifier.graphicsLayer { this.alpha = alpha.value }
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun BottomPill(
     selectedTab: BlazeTab,
     onSelectTab: (BlazeTab) -> Unit,
@@ -1992,7 +2016,10 @@ private fun BottomPill(
     modifier: Modifier = Modifier
 ) {
     val selecting = selectionCount > 0
-    Box(
+    val density = LocalDensity.current
+    var navWidth by remember { mutableStateOf<Dp?>(null) }
+    val decompressActive = decompressEnabled && decompressCount > 0
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(
@@ -2004,29 +2031,66 @@ private fun BottomPill(
             .padding(bottom = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        val pillWidth by animateDpAsState(
+            targetValue = if (selecting) maxWidth else (navWidth ?: 320.dp),
+            animationSpec = tween(
+                durationMillis = 300,
+                easing = FastOutSlowInEasing
+            ),
+            label = "selectionPillWidth"
+        )
+        val navAlpha by animateFloatAsState(
+            targetValue = if (selecting) 0f else 1f,
+            animationSpec = tween(
+                durationMillis = 120,
+                delayMillis = if (selecting) 0 else 180,
+                easing = FastOutSlowInEasing
+            ),
+            label = "selectionPillNavAlpha"
+        )
+        val selectionAlpha by animateFloatAsState(
+            targetValue = if (selecting) 1f else 0.01f,
+            animationSpec = tween(
+                durationMillis = 150,
+                delayMillis = if (selecting) 150 else 0,
+                easing = FastOutSlowInEasing
+            ),
+            label = "selectionPillActionsAlpha"
+        )
+        // The pill background animates its width from both sides around the
+        // centre. The content lives outside the background clip and fades in
+        // only after the surface is wide enough, so buttons never get cropped.
+        Box(
             modifier = Modifier
-                .then(if (selecting) Modifier.fillMaxWidth() else Modifier)
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = 0.84f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    alignment = Alignment.Center
-                ),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp
+                .fillMaxWidth()
+                .height(66.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Crossfade(
-                targetState = selecting,
-                animationSpec = tween(260, easing = FastOutSlowInEasing),
-                label = "bottomPillContent"
-            ) { isSelecting ->
-                if (!isSelecting) {
+            Surface(
+                modifier = Modifier
+                    .width(pillWidth)
+                    .height(66.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 3.dp,
+                shadowElevation = 8.dp
+            ) {}
+            if (navAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .height(66.dp)
+                        .graphicsLayer { alpha = navAlpha },
+                    contentAlignment = Alignment.Center
+                ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .onSizeChanged { size ->
+                                if (!selecting && size.width > 0) {
+                                    val measured = with(density) { size.width.toDp() }
+                                    if (navWidth != measured) navWidth = measured
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2038,7 +2102,7 @@ private fun BottomPill(
                                 } else {
                                     Color.Transparent
                                 },
-                                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
                                 label = "navPillColor"
                             )
                             val itemColor by animateColorAsState(
@@ -2047,7 +2111,7 @@ private fun BottomPill(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                animationSpec = tween(240, easing = FastOutSlowInEasing),
                                 label = "navItemColor"
                             )
                             Row(
@@ -2079,70 +2143,71 @@ private fun BottomPill(
                             }
                         }
                     }
-                } else {
+                }
+            }
+            if (selectionAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(66.dp)
+                        .graphicsLayer { alpha = selectionAlpha },
+                    contentAlignment = Alignment.Center
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .padding(horizontal = 6.dp)
                             .height(50.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onClearSelection, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_cancel),
-                                contentDescription = "Clear selection",
-                                modifier = Modifier.size(20.dp)
+                        PillAction(
+                            icon = R.drawable.ic_cancel,
+                            label = "Cancel",
+                            onClick = onClearSelection,
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                        Column(
+                            modifier = Modifier.padding(start = 4.dp, end = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "$selectionCount",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 16.sp,
+                                maxLines = 1
+                            )
+                            Text(
+                                "selected",
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                         }
-                        Text(
-                            "$selectionCount selected",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 4.dp)
+                        Spacer(Modifier.weight(1f))
+                        PillAction(
+                            icon = R.drawable.ic_uncompress,
+                            label = "Decompress",
+                            onClick = onDecompressSelection,
+                            enabled = decompressActive,
+                            tint = MaterialTheme.colorScheme.primary
                         )
-                        if (decompressCount > 0) {
-                            TextButton(
-                                onClick = onDecompressSelection,
-                                enabled = decompressEnabled,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text(
-                                    "Decompress",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        TextButton(
+                        PillAction(
+                            icon = R.drawable.ic_delete,
+                            label = "Delete",
                             onClick = onDeleteSelection,
                             enabled = selectionCount > 0,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            )
-                        ) {
-                            Text(
-                                "Delete",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1
-                            )
-                        }
-                        Spacer(Modifier.width(2.dp))
-                        Button(
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        PillAction(
+                            icon = R.drawable.ic_move,
+                            label = "Move",
                             onClick = onMoveSelection,
                             enabled = selectionCount > 0,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(38.dp)
-                        ) {
-                            Text(
-                                "Move",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1
-                            )
-                        }
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
@@ -2151,14 +2216,50 @@ private fun BottomPill(
 }
 
 @Composable
+private fun PillAction(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color = Color.Unspecified
+) {
+    val base = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint
+    val shown = if (enabled) base else base.copy(alpha = 0.38f)
+    Column(
+        modifier = Modifier
+            .widthIn(min = 42.dp)
+            .height(48.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = label,
+            tint = shown,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(Modifier.height(1.dp))
+        Text(
+            label,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = shown,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun CompressionBanner(state: CompressionUiState) {
     val context = LocalContext.current
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = tween(300, easing = FastOutSlowInEasing)
-            ),
+            .fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
@@ -2228,10 +2329,7 @@ private fun DecompressionBanner(state: DecompressionUiState) {
     val context = LocalContext.current
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = tween(300, easing = FastOutSlowInEasing)
-            ),
+            .fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
@@ -2313,13 +2411,12 @@ private fun BlazeTopBar(
     val barInsets = WindowInsets.safeDrawing.only(
         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
     )
-    Crossfade(
-        targetState = selectionMode,
+    FadeInOnKey(
+        key = selectionMode,
         modifier = Modifier.fillMaxWidth(),
-        animationSpec = tween(240, easing = FastOutSlowInEasing),
-        label = "topBarSelection"
-    ) { selecting ->
-    if (selecting) {
+        durationMillis = 170
+    ) {
+    if (selectionMode) {
         TopAppBar(
             windowInsets = barInsets,
             colors = TopAppBarDefaults.topAppBarColors(
@@ -2349,12 +2446,12 @@ private fun BlazeTopBar(
                     )
                 )
         ) {
-            Crossfade(
-                targetState = tab,
-                animationSpec = tween(240, easing = FastOutSlowInEasing),
-                label = "topBarTab"
-            ) { activeTab ->
-            if (activeTab == BlazeTab.Downloads) {
+            FadeInOnKey(
+                key = tab,
+                modifier = Modifier.fillMaxWidth(),
+                durationMillis = 170
+            ) {
+            if (tab == BlazeTab.Downloads) {
                 TopAppBar(
                     windowInsets = barInsets,
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -2491,7 +2588,7 @@ private fun BlazeTopBar(
                     ),
                     title = {
                         Text(
-                            activeTab.label,
+                            tab.label,
                             style = MaterialTheme.typography.titleLarge
                         )
                     }

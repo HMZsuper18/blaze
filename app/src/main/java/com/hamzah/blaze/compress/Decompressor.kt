@@ -1,6 +1,7 @@
 package com.hamzah.blaze.compress
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.hamzah.blaze.data.CompressionMetadata
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ object Decompressor {
         if (!file.isFile) return@withContext false
         val folder = file.parentFile ?: return@withContext false
         val output = File(folder, ".blaze-hevc-compat-${UUID.randomUUID()}.mp4")
+        val startedAt = SystemClock.elapsedRealtime()
         try {
             val result = FfmpegCli.run(
                 context.applicationContext,
@@ -33,22 +35,25 @@ object Decompressor {
                     "-y",
                     "-i",
                     file.absolutePath,
+                    "-nostdin",
                     "-map",
                     "0:v:0",
                     "-map",
                     "0:a:0?",
                     "-c:v",
                     "copy",
+                    "-tag:v",
+                    "hvc1",
                     "-c:a",
                     "aac",
+                    "-profile:a",
+                    "aac_low",
                     "-b:a",
-                    "128k",
+                    "96k",
                     "-ac",
                     "2",
                     "-ar",
                     "48000",
-                    "-movflags",
-                    "+faststart",
                     output.absolutePath
                 )
             )
@@ -57,6 +62,7 @@ object Decompressor {
                 return@withContext false
             }
             if (!output.isFile || output.length() <= 0L) return@withContext false
+            val encodedAt = SystemClock.elapsedRealtime()
             VideoProbe.invalidate(output)
             val outInfo = VideoProbe.videoInfo(output) ?: return@withContext false
             if (!outInfo.isHevc) return@withContext false
@@ -64,6 +70,11 @@ object Decompressor {
             VideoProbe.invalidate(file)
             CompressionMetadata.invalidate(file)
             CompressionMetadata.markCompressed(folder, false)
+            Log.i(
+                TAG,
+                "Decompressed ${file.name} to compatible HEVC+AAC in " +
+                    "${encodedAt - startedAt}ms (mux ${SystemClock.elapsedRealtime() - encodedAt}ms)"
+            )
             true
         } finally {
             if (output.exists()) runCatching { output.delete() }

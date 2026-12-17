@@ -11,7 +11,7 @@ object CompressionPlanner {
     const val AUDIO_BITRATE = 36_000
     const val MIN_VIDEO_BITRATE = 80_000
     private const val TARGET_VIDEO_FACTOR = 0.42
-    private const val MIN_QUALITY_BITS_PER_PIXEL = 0.0095
+    private const val MIN_QUALITY_BITS_PER_PIXEL = 0.0105
     private const val VBR_OVERHEAD = 1.32
     private const val MIN_PREDICTED_SAVINGS = 0.45
 
@@ -22,10 +22,10 @@ object CompressionPlanner {
         val fps = info.fps.coerceIn(1, 120)
 
         val baseBitrate = when {
-            outputShortSide >= 720 -> 1_800_000
-            outputShortSide >= 540 -> 1_200_000
-            outputShortSide >= 360 -> 800_000
-            else -> 500_000
+            outputShortSide >= 720 -> 1_500_000
+            outputShortSide >= 540 -> 1_000_000
+            outputShortSide >= 360 -> 700_000
+            else -> 450_000
         }
         val scaleFactor = minOf(1f, MAX_SHORT_SIDE.toFloat() / sourceShortSide.toFloat())
         val outputPixels = info.width.toDouble() * scaleFactor *

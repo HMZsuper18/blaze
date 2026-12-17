@@ -1,5 +1,6 @@
 package com.hamzah.blaze.compress
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -14,12 +15,17 @@ import androidx.work.WorkerParameters
 import com.hamzah.blaze.download.Notifications
 import com.hamzah.blaze.util.Storage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 data class DecompressionUiState(
@@ -91,25 +97,31 @@ object DecompressionQueue {
     }
 
     internal fun updateState(transform: (DecompressionUiState) -> DecompressionUiState) {
-        _state.value = transform(_state.value)
+        synchronized(lock) {
+            _state.value = transform(_state.value)
+        }
     }
 
     internal fun updateFileProgress(progress: Int): DecompressionUiState {
-        val next = _state.value.copy(fileProgress = progress.coerceIn(0, 100))
-        _state.value = next
-        return next
+        return synchronized(lock) {
+            val next = _state.value.copy(fileProgress = progress.coerceIn(0, 100))
+            _state.value = next
+            next
+        }
     }
 
     internal fun finishRun(summary: DecompressionSummary?) {
-        _state.value = if (summary != null && (summary.completed > 0 || summary.failed > 0)) {
-            DecompressionUiState(
-                active = false,
-                completed = summary.completed,
-                failed = summary.failed,
-                total = summary.total
-            )
-        } else {
-            DecompressionUiState()
+        synchronized(lock) {
+            _state.value = if (summary != null && (summary.completed > 0 || summary.failed > 0)) {
+                DecompressionUiState(
+                    active = false,
+                    completed = summary.completed,
+                    failed = summary.failed,
+                    total = summary.total
+                )
+            } else {
+                DecompressionUiState()
+            }
         }
     }
 
@@ -179,87 +191,90 @@ class DecompressionWorker(
             DecompressionQueue.finishRun(null)
             return Result.success()
         }
-        var completed = 0
-        var failed = 0
-        var total = initial.size
-        var started = false
+        val total = initial.size
+        val concurrency = chooseConcurrency(context, total)
+        val completed = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        val remaining = ArrayDeque(initial)
+        val queueLock = Any()
+        val notifyLock = Any()
         DecompressionQueue.updateState {
             DecompressionUiState(active = true, total = total)
         }
         try {
-            while (!isStopped) {
-                val pending = DecompressionQueue.pendingPaths(context)
-                if (pending.isEmpty()) break
-                val processed = completed + failed
-                total = processed + pending.size
-                val position = (processed + 1).coerceAtMost(total)
-                val path = pending.first()
-                val file = File(path)
-                if (!file.isFile) {
-                    DecompressionQueue.removePending(context, path)
-                    continue
-                }
-                file.parentFile?.let { VideoCompressor.recoverFolder(it) }
-                val title = displayTitle(file)
-                DecompressionQueue.updateState {
-                    it.copy(
-                        active = true,
-                        currentTitle = title,
-                        fileProgress = 0,
-                        completed = completed,
-                        failed = failed,
-                        total = total
-                    )
-                }
-                if (!started) {
-                    setForeground(
-                        Notifications.compressionForeground(
-                            context = context,
-                            title = "Making videos compatible",
-                            text = "$position of $total • $title",
-                            progress = DecompressionQueue.state.value.overallProgress,
-                            indeterminate = false
-                        )
-                    )
-                    started = true
-                } else {
-                    Notifications.updateCompressionProgress(
-                        context,
-                        "Making videos compatible",
-                        "$position of $total • $title",
-                        DecompressionQueue.state.value.overallProgress,
-                        false
-                    )
-                }
-                DecompressionQueue.updateFileProgress(15)
-                val ok = Decompressor.makeCompatible(context, file)
-                if (ok) {
-                    completed++
-                } else {
-                    failed++
-                    Log.w(TAG, "Could not decompress ${file.name}")
-                }
-                DecompressionQueue.removePending(context, path)
-                DecompressionQueue.updateState {
-                    it.copy(
-                        completed = completed,
-                        failed = failed,
-                        fileProgress = 0,
-                        total = total
-                    )
-                }
-            }
-            DecompressionQueue.finishRun(
-                DecompressionSummary(total = total, completed = completed, failed = failed)
+            setForeground(
+                Notifications.compressionForeground(
+                    context = context,
+                    title = "Making videos compatible",
+                    text = if (total == 1) "Preparing…" else "Preparing $total videos…",
+                    progress = 0,
+                    indeterminate = false
+                )
             )
-            if (!isStopped && (completed > 0 || failed > 0)) {
-                val summary = buildString {
-                    if (completed > 0) {
-                        append("$completed video${if (completed == 1) "" else "s"} ready for other apps")
+            coroutineScope {
+                List(concurrency) {
+                    launch(Dispatchers.IO) {
+                        while (isActive && !isStopped) {
+                            val path = synchronized(queueLock) {
+                                remaining.removeFirstOrNull()
+                            } ?: break
+                            val file = File(path)
+                            if (!file.isFile) {
+                                DecompressionQueue.removePending(context, path)
+                                continue
+                            }
+                            file.parentFile?.let { VideoCompressor.recoverFolder(it) }
+                            val title = displayTitle(file)
+                            val doneNow = completed.get() + failed.get()
+                            val position = (doneNow + 1).coerceAtMost(total)
+                            DecompressionQueue.updateState {
+                                it.copy(
+                                    active = true,
+                                    currentTitle = title,
+                                    fileProgress = 15,
+                                    completed = completed.get(),
+                                    failed = failed.get(),
+                                    total = total
+                                )
+                            }
+                            synchronized(notifyLock) {
+                                Notifications.updateCompressionProgress(
+                                    context,
+                                    "Making videos compatible",
+                                    "$position of $total • $title",
+                                    DecompressionQueue.state.value.overallProgress,
+                                    false
+                                )
+                            }
+                            val ok = Decompressor.makeCompatible(context, file)
+                            if (ok) completed.incrementAndGet() else failed.incrementAndGet()
+                            DecompressionQueue.removePending(context, path)
+                            DecompressionQueue.updateState {
+                                it.copy(
+                                    active = true,
+                                    completed = completed.get(),
+                                    failed = failed.get(),
+                                    fileProgress = 0,
+                                    total = total
+                                )
+                            }
+                        }
                     }
-                    if (failed > 0) {
+                }.forEach { it.join() }
+            }
+            val done = completed.get()
+            val bad = failed.get()
+            DecompressionQueue.finishRun(
+                DecompressionSummary(total = total, completed = done, failed = bad)
+            )
+            if (!isStopped && (done > 0 || bad > 0)) {
+                val summary = buildString {
+                    if (done > 0) {
+                        append("$done video${if (done == 1) "" else "s"} ready for other apps")
+                    }
+                    if (bad > 0) {
                         if (isNotEmpty()) append(" • ")
-                        append("$failed could not be changed")
+                        append("$bad could not be changed")
                     }
                 }
                 Notifications.compatibilityFinished(context, summary)
@@ -270,11 +285,27 @@ class DecompressionWorker(
             throw cancel
         } catch (error: Throwable) {
             Log.e(TAG, "Decompression queue failed", error)
-            DecompressionQueue.finishRun(null)
+            DecompressionQueue.updateState {
+                it.copy(active = false, fileProgress = 0)
+            }
             return Result.success()
         } finally {
             Notifications.cancelCompressionProgress(context)
         }
+    }
+
+    private fun chooseConcurrency(context: Context, total: Int): Int {
+        if (total <= 1) return 1
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (activityManager?.isLowRamDevice == true) return 1
+        val memoryClass = activityManager?.memoryClass ?: 128
+        val cores = Runtime.getRuntime().availableProcessors()
+        if (memoryClass < 128 || cores < 4) return 1
+        val wanted = when {
+            cores >= 6 && memoryClass >= 192 -> 3
+            else -> 2
+        }
+        return wanted.coerceAtMost(total)
     }
 
     private fun displayTitle(file: File): String {

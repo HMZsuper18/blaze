@@ -29,14 +29,17 @@ and Media3 for playback.
   hardware cannot decode still play picture and sound instead of a black screen,
   and library thumbnails are sampled in software when the system retriever
   cannot decode them.
-- Automatic HEVC/H.265 video compression after downloads. Long videos are
-  split into parallel hardware-encoded segments and muxed with compact Opus
-  audio in MP4, cutting files by at least half for typical downloads and
-  finishing much faster; audio uses Opus so some compressed clips may only
-  play in Blaze. Selecting compressed videos shows a Decompress action that
-  stream-copies the HEVC picture and converts the audio to AAC so the file
-  plays in other galleries and players. Videos that are already efficient are
-  skipped instantly, the progress banner advances past skipped clips, and
+- Automatic HEVC/H.265 video compression after downloads. Short and long
+  videos are split into parallel hardware-encoded segments, colour metadata is
+  preserved, and the result is muxed with compact Opus audio in MP4, cutting
+  files by at least half for typical downloads and finishing faster; audio uses
+  Opus so some compressed clips may only play in Blaze. Selecting compressed
+  videos enables the labelled Decompress action, which stream-copies the HEVC
+  picture with the broadly compatible hvc1 tag and converts the audio to AAC
+  so the file plays in other galleries and players. Several selected videos
+  decompress in parallel, and the queue uses the faster AAC profile without
+  rewriting the whole file for fast-start. Videos that are already efficient
+  are skipped instantly, the progress banner advances past skipped clips, and
   compression can be canceled from the banner or the notification. A matching
   item in the three-dot menu compresses existing videos in the background.
 - Library filter tabs for All, Uncompleted and Unwatched videos alongside
@@ -45,8 +48,9 @@ and Media3 for playback.
   MediaStore bookmarks, exported VLC databases and Kodi) are imported.
 - Videos without an original thumbnail use their last watched frame as the
   library thumbnail once more than 30 seconds have been watched.
-- Rounded watched-progress pills on library cards and smooth tab/card/progress
-  animations.
+- Rounded watched-progress pills on library cards and unclipped fade or
+  width-only motion for screens, tabs, cards and the selection pill, which
+  expands symmetrically from both sides and labels each action with an icon.
 - Player gestures match YouTube: double-tap either side to skip 10 seconds with
   a ripple and accumulating count, or press and hold to play at 2x with a badge
   until release.

@@ -25,11 +25,11 @@ class CompressionPlannerTest {
     fun scalesLandscapeAndPortraitTo720ShortSide() {
         val landscape = CompressionPlanner.plan(info(1920, 1080, 60_000, 8_000_000), 60_000_000)
         assertTrue(landscape.scaleToShortSide)
-        assertEquals(1_800_000, landscape.videoBitrate)
+        assertEquals(1_500_000, landscape.videoBitrate)
 
         val portrait = CompressionPlanner.plan(info(1080, 1920, 60_000, 8_000_000), 60_000_000)
         assertTrue(portrait.scaleToShortSide)
-        assertEquals(1_800_000, portrait.videoBitrate)
+        assertEquals(1_500_000, portrait.videoBitrate)
 
         val hd = CompressionPlanner.plan(info(1280, 720, 60_000, 2_000_000), 15_000_000)
         assertFalse(hd.scaleToShortSide)
@@ -39,7 +39,7 @@ class CompressionPlannerTest {
     fun keepsSmallerResolution() {
         val plan = CompressionPlanner.plan(info(640, 480, 30_000, 1_800_000), 6_000_000)
         assertFalse(plan.scaleToShortSide)
-        assertEquals(756_000, plan.videoBitrate)
+        assertEquals(700_000, plan.videoBitrate)
     }
 
     @Test
