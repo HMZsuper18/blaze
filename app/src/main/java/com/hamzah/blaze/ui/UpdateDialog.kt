@@ -17,20 +17,27 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +65,23 @@ fun UpdateDialog(
         else -> null
     }
     val notes = info?.notes?.takeIf { it.isNotBlank() } ?: "Improvements and bug fixes."
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val dialogFade by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(280, easing = FastOutSlowInEasing),
+        label = "updateDialogFade"
+    )
+    val dialogScale by animateFloatAsState(
+        targetValue = if (shown) 1f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+        label = "updateDialogScale"
+    )
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (shown) 0.55f else 0f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "updateDialogDim"
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -69,7 +93,7 @@ fun UpdateDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.55f))
+                .background(Color.Black.copy(alpha = dimAlpha))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
@@ -78,7 +102,12 @@ fun UpdateDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 620.dp)
-                    .fillMaxHeight(0.94f),
+                    .fillMaxHeight(0.94f)
+                    .graphicsLayer {
+                        alpha = dialogFade
+                        scaleX = dialogScale
+                        scaleY = dialogScale
+                    },
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 4.dp
@@ -168,26 +197,14 @@ fun UpdateDialog(
                             null
                         }
                         Spacer(Modifier.height(12.dp))
-                        if (fraction != null) {
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = 12.dp)
-                                    .height(8.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = 12.dp)
-                                    .height(8.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        }
+                        BlazeLinearProgress(
+                            progress = fraction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 12.dp),
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            height = 8.dp
+                        )
                         Spacer(Modifier.height(8.dp))
                         val percent = fraction?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
                         Text(

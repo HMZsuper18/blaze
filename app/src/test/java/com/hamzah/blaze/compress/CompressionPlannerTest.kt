@@ -39,13 +39,13 @@ class CompressionPlannerTest {
     fun keepsSmallerResolution() {
         val plan = CompressionPlanner.plan(info(640, 480, 30_000, 1_800_000), 6_000_000)
         assertFalse(plan.scaleToShortSide)
-        assertEquals(800_000, plan.videoBitrate)
+        assertEquals(756_000, plan.videoBitrate)
     }
 
     @Test
     fun adaptsBitrateDownForAlreadyEfficientVideo() {
         val plan = CompressionPlanner.plan(info(1280, 720, 60_000, 1_000_000), 7_500_000)
-        assertEquals(560_000, plan.videoBitrate)
+        assertEquals(420_000, plan.videoBitrate)
         assertEquals(CompressionPlanner.AUDIO_BITRATE, plan.audioBitrate)
     }
 

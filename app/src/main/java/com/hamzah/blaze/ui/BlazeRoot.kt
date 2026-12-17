@@ -6,6 +6,14 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -86,6 +94,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -111,6 +120,7 @@ import com.hamzah.blaze.compress.CompressionScheduler
 import com.hamzah.blaze.compress.CompressionUiState
 import com.hamzah.blaze.compress.MediaCompression
 import com.hamzah.blaze.data.DownloadRecord
+import com.hamzah.blaze.data.ExternalProgressImporter
 import com.hamzah.blaze.data.CollectionKind
 import com.hamzah.blaze.data.CollectionsStore
 import com.hamzah.blaze.data.DownloadedMedia
@@ -161,11 +171,12 @@ private fun sortedCollections(items: List<MediaCollection>): List<MediaCollectio
             {
                 when (it.kind) {
                     CollectionKind.UNCOMPLETED -> 0
-                    CollectionKind.SNAPTUBE -> 1
-                    CollectionKind.VIDEOS -> 2
-                    CollectionKind.PHOTOS -> 3
-                    CollectionKind.MUSIC -> 4
-                    CollectionKind.CUSTOM -> 5
+                    CollectionKind.UNWATCHED -> 1
+                    CollectionKind.SNAPTUBE -> 2
+                    CollectionKind.VIDEOS -> 3
+                    CollectionKind.PHOTOS -> 4
+                    CollectionKind.MUSIC -> 5
+                    CollectionKind.CUSTOM -> 6
                 }
             },
             { it.name.lowercase() }
@@ -197,7 +208,10 @@ private fun loadUiData(context: android.content.Context): UiData {
             seededCollections.filterNot { it.kind == CollectionKind.SNAPTUBE }
         }
     )
-    val merged = mergeThumbnails(records, files)
+    val merged = ExternalProgressImporter.sync(
+        context,
+        mergeThumbnails(records, files)
+    )
     return UiData(
         records = records,
         downloaded = merged,
@@ -379,14 +393,14 @@ fun BlazeRoot() {
                 transitionSpec = {
                     val forward = targetState.ordinal > initialState.ordinal
                     (
-                        fadeIn(tween(220)) +
-                            slideInHorizontally(tween(270, easing = FastOutSlowInEasing)) { width ->
-                                if (forward) width / 7 else -width / 7
-                            }
+                        fadeIn(tween(280)) +
+                            slideInHorizontally(
+                                tween(340, easing = LinearOutSlowInEasing)
+                            ) { width -> if (forward) width / 9 else -width / 9 }
                         ) togetherWith (
-                        fadeOut(tween(140)) +
-                            slideOutHorizontally(tween(200)) { width ->
-                                if (forward) -width / 9 else width / 9
+                        fadeOut(tween(190)) +
+                            slideOutHorizontally(tween(240)) { width ->
+                                if (forward) -width / 11 else width / 11
                             }
                         )
                 },
@@ -537,28 +551,51 @@ fun BlazeRoot() {
             )
         }
 
-        if (selectionMode) {
-            SelectionBottomBar(
-                count = selectedFolders.size,
-                onClear = { clearSelection() },
-                onDelete = { showDeleteSelectedDialog = true },
-                onMove = {
-                    moveTargets = selectedFolders
-                    showMoveDialog = true
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-        } else {
-            FloatingNavPill(
-                selectedTab = tab,
-                onSelect = { destination ->
-                    if (tab != destination) {
-                        clearSelection()
-                        tab = destination
+        AnimatedContent(
+            targetState = selectionMode,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            transitionSpec = {
+                (
+                    fadeIn(tween(240)) +
+                        slideInVertically(
+                            animationSpec = tween(280, easing = FastOutSlowInEasing)
+                        ) { it / 3 } +
+                        scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = spring(
+                                dampingRatio = 0.82f,
+                                stiffness = 420f
+                            )
+                        )
+                    ) togetherWith (
+                    fadeOut(tween(160)) +
+                        slideOutVertically(tween(220)) { it / 4 } +
+                        scaleOut(targetScale = 0.94f, animationSpec = tween(180))
+                    )
+            },
+            label = "bottomBarMode"
+        ) { selecting ->
+            if (selecting) {
+                SelectionBottomBar(
+                    count = selectedFolders.size,
+                    onClear = { clearSelection() },
+                    onDelete = { showDeleteSelectedDialog = true },
+                    onMove = {
+                        moveTargets = selectedFolders
+                        showMoveDialog = true
                     }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+                )
+            } else {
+                FloatingNavPill(
+                    selectedTab = tab,
+                    onSelect = { destination ->
+                        if (tab != destination) {
+                            clearSelection()
+                            tab = destination
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -672,7 +709,10 @@ fun BlazeRoot() {
                         .padding(horizontal = 24.dp, vertical = 16.dp)
                 )
                 collections
-                    .filter { it.kind != CollectionKind.UNCOMPLETED }
+                    .filter {
+                        it.kind != CollectionKind.UNCOMPLETED &&
+                            it.kind != CollectionKind.UNWATCHED
+                    }
                     .forEach { collection ->
                         Text(
                             collection.name,
@@ -728,6 +768,7 @@ fun BlazeRoot() {
                             newError = null
                         },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.large,
                         label = { Text("Name") }
                     )
                     if (newError != null) {
@@ -802,6 +843,8 @@ private fun DownloadsScreen(
         selectedCollection?.kind == CollectionKind.UNCOMPLETED -> downloaded
             .filter { it.mediaType == MediaType.VIDEO && it.progress?.isResumable == true }
             .sortedByDescending { it.progress?.updatedAt ?: 0L }
+        selectedCollection?.kind == CollectionKind.UNWATCHED -> downloaded
+            .filter { it.mediaType == MediaType.VIDEO && it.progress?.hasProgress != true }
         else -> downloaded.filter {
             CollectionsStore.collectionFor(it, collections, assignments) == selectedCollectionId
         }
@@ -876,6 +919,7 @@ private fun DownloadsScreen(
             ) { record ->
                 DownloadCard(
                     record = record,
+                    modifier = Modifier.animateItem(),
                     onCancel = { onCancel(record) },
                     onRetry = { onRetry(record) },
                     onRemove = { onRemove(record) },
@@ -898,6 +942,7 @@ private fun DownloadsScreen(
             ) { record ->
                 DownloadCard(
                     record = record,
+                    modifier = Modifier.animateItem(),
                     onCancel = { onCancel(record) },
                     onRetry = { onRetry(record) },
                     onRemove = { onRemove(record) },
@@ -923,26 +968,45 @@ private fun DownloadsScreen(
                 key = { it.folder.absolutePath },
                 contentType = { "downloaded" }
             ) { item ->
-                if (gridMode) {
-                    DownloadedGridCard(
-                        item = item,
-                        selected = item.folder.absolutePath in selectedFolders,
-                        modifier = Modifier.animateItem(),
-                        onPlay = { playItem(item) },
-                        onMove = { onToggleSelected(item) },
-                        onOpenFolder = { onOpenDownloadedFolder(item) },
-                        onDelete = { deleteTarget = item }
-                    )
-                } else {
-                    DownloadedCard(
-                        item = item,
-                        selected = item.folder.absolutePath in selectedFolders,
-                        modifier = Modifier.animateItem(),
-                        onPlay = { playItem(item) },
-                        onMove = { onToggleSelected(item) },
-                        onOpenFolder = { onOpenDownloadedFolder(item) },
-                        onDelete = { deleteTarget = item }
-                    )
+                AnimatedContent(
+                    targetState = gridMode,
+                    modifier = Modifier.animateItem(),
+                    transitionSpec = {
+                        (
+                            fadeIn(tween(240)) +
+                                scaleIn(
+                                    initialScale = 0.96f,
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                )
+                            ) togetherWith (
+                            fadeOut(tween(160)) +
+                                scaleOut(
+                                    targetScale = 0.98f,
+                                    animationSpec = tween(160)
+                                )
+                            )
+                    },
+                    label = "mediaCardLayout"
+                ) { isGrid ->
+                    if (isGrid) {
+                        DownloadedGridCard(
+                            item = item,
+                            selected = item.folder.absolutePath in selectedFolders,
+                            onPlay = { playItem(item) },
+                            onMove = { onToggleSelected(item) },
+                            onOpenFolder = { onOpenDownloadedFolder(item) },
+                            onDelete = { deleteTarget = item }
+                        )
+                    } else {
+                        DownloadedCard(
+                            item = item,
+                            selected = item.folder.absolutePath in selectedFolders,
+                            onPlay = { playItem(item) },
+                            onMove = { onToggleSelected(item) },
+                            onOpenFolder = { onOpenDownloadedFolder(item) },
+                            onDelete = { deleteTarget = item }
+                        )
+                    }
                 }
             }
         }
@@ -1004,6 +1068,7 @@ private fun CollectionFilterRow(
             selected = selected == null,
             onClick = { onSelect(null) },
             label = { Text("All") },
+            shape = CircleShape,
             colors = chipColors
         )
         collections.forEach { collection ->
@@ -1011,6 +1076,7 @@ private fun CollectionFilterRow(
                 selected = selected == collection.id,
                 onClick = { onSelect(collection.id) },
                 label = { Text(collection.name) },
+                shape = CircleShape,
                 colors = chipColors
             )
         }
@@ -1119,6 +1185,7 @@ private fun AddLinkDialog(
                     },
                     singleLine = false,
                     maxLines = 4,
+                    shape = MaterialTheme.shapes.large,
                     label = { Text("Link") },
                     placeholder = { Text("Paste a URL") },
                     isError = error != null
@@ -1207,6 +1274,7 @@ private fun ViewModeSwitch(
         FilterChip(
             selected = !gridMode,
             onClick = onList,
+            shape = CircleShape,
             label = { Text("List") },
             leadingIcon = {
                 Icon(
@@ -1220,6 +1288,7 @@ private fun ViewModeSwitch(
         FilterChip(
             selected = gridMode,
             onClick = onGrid,
+            shape = CircleShape,
             label = { Text("Grid") },
             leadingIcon = {
                 Icon(
@@ -1236,6 +1305,7 @@ private fun ViewModeSwitch(
 @Composable
 private fun DownloadCard(
     record: DownloadRecord,
+    modifier: Modifier = Modifier,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
     onRemove: () -> Unit,
@@ -1245,7 +1315,11 @@ private fun DownloadCard(
     val active = record.status in activeStatuses
     val thumbnailModel = rememberTrimmedImage(record.thumbnail)
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = tween(320, easing = FastOutSlowInEasing)
+            ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
@@ -1434,7 +1508,7 @@ private fun DownloadedCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = tween(200),
+        animationSpec = tween(260),
         label = "cardContainer"
     )
     val contentColor by animateColorAsState(
@@ -1443,12 +1517,24 @@ private fun DownloadedCard(
         } else {
             MaterialTheme.colorScheme.onSurface
         },
-        animationSpec = tween(200),
+        animationSpec = tween(260),
         label = "cardContent"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(240),
+        label = "cardBorder"
     )
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = tween(320, easing = FastOutSlowInEasing)
+            )
             .combinedClickable(
                 onClick = onPlay,
                 onLongClick = onMove
@@ -1458,11 +1544,7 @@ private fun DownloadedCard(
             contentColor = contentColor
         ),
         shape = MaterialTheme.shapes.large,
-        border = if (selected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        }
+        border = BorderStroke(2.dp, borderColor)
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             MediaArt(item)
@@ -1542,7 +1624,7 @@ private fun DownloadedGridCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = tween(200),
+        animationSpec = tween(260),
         label = "gridCardContainer"
     )
     val contentColor by animateColorAsState(
@@ -1551,12 +1633,24 @@ private fun DownloadedGridCard(
         } else {
             MaterialTheme.colorScheme.onSurface
         },
-        animationSpec = tween(200),
+        animationSpec = tween(260),
         label = "gridCardContent"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(240),
+        label = "gridCardBorder"
     )
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = tween(320, easing = FastOutSlowInEasing)
+            )
             .combinedClickable(
                 onClick = onPlay,
                 onLongClick = onMove
@@ -1566,11 +1660,7 @@ private fun DownloadedGridCard(
             contentColor = contentColor
         ),
         shape = MaterialTheme.shapes.large,
-        border = if (selected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        }
+        border = BorderStroke(2.dp, borderColor)
     ) {
         Column {
             MediaArt(item, wide = true)
@@ -1788,25 +1878,11 @@ private fun BlazeProgressBar(
     indeterminate: Boolean,
     modifier: Modifier = Modifier
 ) {
-    if (indeterminate) {
-        LinearProgressIndicator(
-            modifier = modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-        )
-    } else {
-        val animatedProgress by animateFloatAsState(
-            targetValue = (progress / 100f).coerceIn(0f, 1f),
-            animationSpec = tween(320, easing = FastOutSlowInEasing),
-            label = "downloadProgress"
-        )
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            modifier = modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-        )
-    }
+    BlazeLinearProgress(
+        progress = if (indeterminate) null else (progress / 100f).coerceIn(0f, 1f),
+        modifier = modifier,
+        height = 6.dp
+    )
 }
 
 @Composable
@@ -1899,19 +1975,31 @@ private fun SelectionBottomBar(
     onMove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BottomAppBar(
-        modifier = modifier.fillMaxWidth(),
-        windowInsets = WindowInsets.safeDrawing.only(
-            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-        ),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                )
+            )
+            .padding(horizontal = 12.dp, vertical = 0.dp)
+            .padding(bottom = 16.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             IconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
                 Icon(
                     painterResource(R.drawable.ic_cancel),
@@ -1939,6 +2027,7 @@ private fun SelectionBottomBar(
                 enabled = count > 0
             ) {
                 Text("Move")
+            }
             }
         }
     }
@@ -1979,7 +2068,7 @@ private fun FloatingNavPill(
                         } else {
                             Color.Transparent
                         },
-                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                        animationSpec = tween(280, easing = FastOutSlowInEasing),
                         label = "navPillColor"
                     )
                     val itemColor by animateColorAsState(
@@ -1988,11 +2077,23 @@ private fun FloatingNavPill(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
                         label = "navItemColor"
+                    )
+                    val itemScale by animateFloatAsState(
+                        targetValue = if (selected) 1f else 0.94f,
+                        animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "navItemScale"
                     )
                     Row(
                         modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = itemScale
+                                scaleY = itemScale
+                            }
                             .clip(CircleShape)
                             .clickable { onSelect(destination) }
                             .background(pillColor)
@@ -2029,7 +2130,11 @@ private fun FloatingNavPill(
 private fun CompressionBanner(state: CompressionUiState) {
     val context = LocalContext.current
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
@@ -2056,18 +2161,12 @@ private fun CompressionBanner(state: CompressionUiState) {
                 )
             }
             Spacer(Modifier.height(8.dp))
-            val animatedProgress by animateFloatAsState(
-                targetValue = state.overallProgress / 100f,
-                animationSpec = tween(420, easing = FastOutSlowInEasing),
-                label = "compressionProgress"
-            )
-            LinearProgressIndicator(
-                progress = { animatedProgress },
+            BlazeLinearProgress(
+                progress = state.overallProgress / 100f,
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                height = 6.dp
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     buildString {
@@ -2121,7 +2220,23 @@ private fun BlazeTopBar(
     val barInsets = WindowInsets.safeDrawing.only(
         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
     )
-    if (selectionMode) {
+    AnimatedContent(
+        targetState = selectionMode,
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = {
+            (
+                fadeIn(tween(240)) +
+                    slideInVertically(
+                        tween(280, easing = FastOutSlowInEasing)
+                    ) { -it / 6 }
+                ) togetherWith (
+                fadeOut(tween(160)) +
+                    slideOutVertically(tween(200)) { -it / 8 }
+                )
+        },
+        label = "topBarSelection"
+    ) { selecting ->
+    if (selecting) {
         TopAppBar(
             windowInsets = barInsets,
             colors = TopAppBarDefaults.topAppBarColors(
@@ -2151,7 +2266,22 @@ private fun BlazeTopBar(
                     )
                 )
         ) {
-            if (tab == BlazeTab.Downloads) {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    (
+                        fadeIn(tween(240)) +
+                            slideInVertically(
+                                tween(280, easing = FastOutSlowInEasing)
+                            ) { -it / 10 }
+                        ) togetherWith (
+                        fadeOut(tween(150)) +
+                            slideOutVertically(tween(190)) { -it / 12 }
+                        )
+                },
+                label = "topBarTab"
+            ) { activeTab ->
+            if (activeTab == BlazeTab.Downloads) {
                 TopAppBar(
                     windowInsets = barInsets,
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -2184,7 +2314,11 @@ private fun BlazeTopBar(
                             }
                             DropdownMenu(
                                 expanded = menuOpen,
-                                onDismissRequest = { onMenuOpenChange(false) }
+                                onDismissRequest = { onMenuOpenChange(false) },
+                                shape = MaterialTheme.shapes.large,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                tonalElevation = 4.dp,
+                                shadowElevation = 10.dp
                             ) {
                                 if (uncompressedCount > 0) {
                                     DropdownMenuItem(
@@ -2284,12 +2418,14 @@ private fun BlazeTopBar(
                     ),
                     title = {
                         Text(
-                            tab.label,
+                            activeTab.label,
                             style = MaterialTheme.typography.titleLarge
                         )
                     }
                 )
             }
+            }
         }
+    }
     }
 }

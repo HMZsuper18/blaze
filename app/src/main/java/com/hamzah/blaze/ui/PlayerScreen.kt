@@ -782,8 +782,8 @@ fun PlayerScreen(
         AnimatedVisibility(
             modifier = Modifier.zIndex(3f),
             visible = showControls && !isInPip,
-            enter = fadeIn(animationSpec = tween(180)),
-            exit = fadeOut(animationSpec = tween(180))
+            enter = fadeIn(animationSpec = tween(240, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(200))
         ) {
             Box(Modifier.fillMaxSize()) {
                 Box(
@@ -1169,7 +1169,7 @@ private fun InteractiveCaption(
     var previewZoom by remember { mutableFloatStateOf(1f) }
     var previewPan by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     val dragSlop = with(density) { 6.dp.toPx() }
     val maxWidth = with(density) {
         if (containerSize.width > 0) {
@@ -1370,7 +1370,7 @@ private fun VolumePanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(Color.Black.copy(alpha = 0.72f))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {

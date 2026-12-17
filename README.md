@@ -29,13 +29,18 @@ and Media3 for playback.
   hardware cannot decode still play picture and sound instead of a black screen,
   and library thumbnails are sampled in software when the system retriever
   cannot decode them.
-- Automatic HEVC/H.265 video compression after downloads, using the device's
-  hardware encoder at up to 720p to reduce storage use quickly while keeping
-  clips directly playable. Videos that are already efficient are skipped
-  instantly instead of being re-encoded, the progress banner advances past
-  skipped clips, and compression can be canceled from the banner or the
-  notification. A matching item in the three-dot menu compresses existing
-  videos in the background.
+- Automatic HEVC/H.265 video compression after downloads. Long videos are
+  split into parallel hardware-encoded segments and muxed with compact Opus
+  audio in MP4, cutting files by at least half for typical downloads and
+  finishing much faster; audio uses Opus so some compressed clips may only
+  play in Blaze. Videos that are already efficient are skipped instantly, the
+  progress banner advances past skipped clips, and compression can be canceled
+  from the banner or the notification. A matching item in the three-dot menu
+  compresses existing videos in the background.
+- Library filter tabs for All, Uncompleted and Unwatched videos alongside
+  SnapTube and custom collections. Playback inside the last 90 seconds counts
+  as finished, and watched positions saved by other Android players (standard
+  MediaStore bookmarks, exported VLC databases and Kodi) are imported.
 - Rounded watched-progress pills on library cards and smooth tab/card/progress
   animations.
 - Player gestures match YouTube: double-tap either side to skip 10 seconds with

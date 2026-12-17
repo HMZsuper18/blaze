@@ -13,36 +13,29 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
 /**
- * Fast hardware-only H.264 -> HEVC transcode for clips that fit the target
- * resolution without GPU scaling. Decoder output goes straight to the encoder
- * input surface, AAC audio is copied as-is, and the whole pipeline keeps the
- * encoder queue full. This avoids the Media3/OpenGL round-trip which caps
- * throughput far below what the hardware encoder can do on some phones.
- *
- * Returns a failed Result for unsupported inputs so VideoCompressor can fall
- * back to Media3 Transformer.
+ * Direct hardware H.264 -> HEVC video encoder for clips that need no scaling.
+ * Decoder output renders straight into the encoder input surface, avoiding the
+ * Media3/OpenGL round-trip. Audio is handled separately (Opus via FFmpeg) and
+ * the encoded video segments are joined losslessly afterwards.
  */
 object DirectTranscoder {
-    private const val TAG = "BlazeCompress"
     private const val VIDEO_MIME = "video/hevc"
     private const val VIDEO_INPUT_MIME = "video/avc"
-    private const val AUDIO_MIME_AAC = "audio/mp4a-latm"
-    private const val KEY_CSD_0 = "csd-0"
-    private const val AUDIO_BUFFER_BYTES = 256 * 1024
 
-    suspend fun transcode(
-        file: File,
-        info: VideoTrackInfo,
+    suspend fun transcodeSegment(
+        input: File,
         output: File,
+        startUs: Long,
+        endUs: Long,
+        segmentDurationUs: Long,
+        rotationDegrees: Int,
         plan: CompressionPlan,
         onProgress: (Int) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        var videoExtractor: MediaExtractor? = null
-        var audioExtractor: MediaExtractor? = null
+        var extractor: MediaExtractor? = null
         var decoder: MediaCodec? = null
         var encoder: MediaCodec? = null
         var inputSurface: Surface? = null
@@ -50,14 +43,24 @@ object DirectTranscoder {
         var muxerStarted = false
         var muxerStopped = false
         try {
-            val vEx = MediaExtractor().apply { setDataSource(file.absolutePath) }
-            videoExtractor = vEx
-            val vTrack = findTrack(vEx, "video/")
-                ?: return@withContext unsupported("No video track")
-            vEx.selectTrack(vTrack)
-            val inVideoFormat = vEx.getTrackFormat(vTrack)
+            val ex = MediaExtractor().apply { setDataSource(input.absolutePath) }
+            extractor = ex
+            var videoTrack = -1
+            for (index in 0 until ex.trackCount) {
+                val mime = ex.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
+                if (mime != null && mime.startsWith("video/")) {
+                    videoTrack = index
+                    break
+                }
+            }
+            if (videoTrack < 0) return@withContext unsupported("No video track")
+            ex.selectTrack(videoTrack)
+            val inVideoFormat = ex.getTrackFormat(videoTrack)
             val inMime = inVideoFormat.getString(MediaFormat.KEY_MIME)
-            if (inMime != VIDEO_INPUT_MIME) return@withContext unsupported("Input $inMime")
+                ?: return@withContext unsupported("Missing mime")
+            if (!inMime.equals(VIDEO_INPUT_MIME, ignoreCase = true)) {
+                return@withContext unsupported("Input $inMime")
+            }
             val width = inVideoFormat.optInt(MediaFormat.KEY_WIDTH, 0)
             val height = inVideoFormat.optInt(MediaFormat.KEY_HEIGHT, 0)
             if (width <= 0 || height <= 0) return@withContext unsupported("Bad dimensions")
@@ -70,52 +73,16 @@ object DirectTranscoder {
                 return@withContext unsupported("HDR input")
             }
 
-            val aEx = MediaExtractor().apply { setDataSource(file.absolutePath) }
-            audioExtractor = aEx
-            var audioTrackIndex = -1
-            var inAudioFormat: MediaFormat? = null
-            for (index in 0 until aEx.trackCount) {
-                val format = aEx.getTrackFormat(index)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-                if (!mime.startsWith("audio/")) continue
-                if (mime != AUDIO_MIME_AAC || !format.containsKey(KEY_CSD_0)) {
-                    return@withContext unsupported("Unsupported audio $mime")
+            if (startUs > 0L) {
+                ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                val actual = ex.sampleTime
+                if (actual < 0L || actual < startUs - 1_000L) {
+                    return@withContext unsupported("Segment boundary is not a keyframe")
                 }
-                audioTrackIndex = index
-                inAudioFormat = format
-                break
-            }
-            var hasAudio = false
-            var outAudioFormat: MediaFormat? = null
-            if (audioTrackIndex >= 0 && inAudioFormat != null) {
-                val sampleRate = inAudioFormat.optInt(MediaFormat.KEY_SAMPLE_RATE, 0)
-                val channels = inAudioFormat.optInt(MediaFormat.KEY_CHANNEL_COUNT, 0)
-                val csd = inAudioFormat.getByteBuffer(KEY_CSD_0)
-                if (sampleRate <= 0 || channels <= 0 || csd == null) {
-                    return@withContext unsupported("Incomplete AAC format")
-                }
-                aEx.selectTrack(audioTrackIndex)
-                val csdCopy = ByteBuffer.allocate(csd.remaining())
-                csdCopy.put(csd.duplicate())
-                csdCopy.flip()
-                outAudioFormat = MediaFormat.createAudioFormat(
-                    AUDIO_MIME_AAC,
-                    sampleRate,
-                    channels
-                ).apply {
-                    setByteBuffer(KEY_CSD_0, csdCopy)
-                    val bitrate = inAudioFormat.optInt(MediaFormat.KEY_BIT_RATE, 0)
-                    if (bitrate > 0) setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                }
-                hasAudio = true
-            } else {
-                aEx.release()
-                audioExtractor = null
             }
 
             val frameRate = inVideoFormat.optInt(MediaFormat.KEY_FRAME_RATE, 30)
                 .coerceIn(1, 120)
-            val rotation = inVideoFormat.optInt(MediaFormat.KEY_ROTATION, 0)
             val encoderFormat = MediaFormat.createVideoFormat(VIDEO_MIME, width, height).apply {
                 setInteger(MediaFormat.KEY_BIT_RATE, plan.videoBitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
@@ -137,53 +104,22 @@ object DirectTranscoder {
             val dec = MediaCodec.createDecoderByType(inMime)
             decoder = dec
             dec.configure(inVideoFormat, surface, null, 0)
-
             val mux = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             muxer = mux
-            if (rotation != 0) mux.setOrientationHint(((rotation % 360) + 360) % 360)
-            var muxAudioTrack = -1
-            if (hasAudio && outAudioFormat != null) {
-                muxAudioTrack = mux.addTrack(outAudioFormat)
+            if (rotationDegrees != 0) {
+                mux.setOrientationHint(((rotationDegrees % 360) + 360) % 360)
             }
-
             enc.start()
             dec.start()
 
             val bufferInfo = MediaCodec.BufferInfo()
-            val audioInfo = MediaCodec.BufferInfo()
             var decoderInputDone = false
             var decoderEosSeen = false
             var encoderDone = false
             var videoMuxTrack = -1
-            var audioFinished = audioExtractor == null
-            val audioBuffer: ByteBuffer? =
-                if (hasAudio) ByteBuffer.allocateDirect(AUDIO_BUFFER_BYTES) else null
-
-            fun flushAudio(untilUs: Long) {
-                val ext = audioExtractor ?: return
-                val buf = audioBuffer ?: return
-                if (audioFinished || !muxerStarted || muxAudioTrack < 0) return
-                while (!audioFinished) {
-                    val ptsUs = ext.sampleTime
-                    if (ptsUs < 0 || (untilUs != Long.MAX_VALUE && ptsUs > untilUs)) break
-                    buf.clear()
-                    val size = ext.readSampleData(buf, 0)
-                    if (size < 0) {
-                        audioFinished = true
-                        break
-                    }
-                    buf.position(0)
-                    buf.limit(size)
-                    val flags = ext.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC
-                    audioInfo.set(0, size, ptsUs, flags)
-                    mux.writeSampleData(muxAudioTrack, buf, audioInfo)
-                    ext.advance()
-                }
-            }
-
-            val durationUs = if (info.durationMs > 0) info.durationMs * 1000L else 0L
             var lastProgressAt = 0L
             var lastPercent = -1
+            val durationUs = if (segmentDurationUs > 0L) segmentDurationUs else 0L
             val context = currentCoroutineContext()
 
             while (!encoderDone) {
@@ -194,8 +130,8 @@ object DirectTranscoder {
                     val inIndex = dec.dequeueInputBuffer(0)
                     if (inIndex >= 0) {
                         val inputBuffer = dec.getInputBuffer(inIndex)!!
-                        val sampleSize = vEx.readSampleData(inputBuffer, 0)
-                        if (sampleSize < 0) {
+                        val sampleTimeUs = ex.sampleTime
+                        if (sampleTimeUs < 0L || (endUs != Long.MAX_VALUE && sampleTimeUs >= endUs)) {
                             dec.queueInputBuffer(
                                 inIndex,
                                 0,
@@ -205,9 +141,21 @@ object DirectTranscoder {
                             )
                             decoderInputDone = true
                         } else {
-                            val ptsUs = vEx.sampleTime
-                            dec.queueInputBuffer(inIndex, 0, sampleSize, ptsUs, 0)
-                            vEx.advance()
+                            val sampleSize = ex.readSampleData(inputBuffer, 0)
+                            if (sampleSize < 0) {
+                                dec.queueInputBuffer(
+                                    inIndex,
+                                    0,
+                                    0,
+                                    0,
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                )
+                                decoderInputDone = true
+                            } else {
+                                val rebasedPtsUs = (sampleTimeUs - startUs).coerceAtLeast(0L)
+                                dec.queueInputBuffer(inIndex, 0, sampleSize, rebasedPtsUs, 0)
+                                ex.advance()
+                            }
                         }
                         progressed = true
                     }
@@ -233,23 +181,22 @@ object DirectTranscoder {
                         bufferInfo.size = 0
                     }
                     if (bufferInfo.size > 0 && muxerStarted) {
-                        val encoded = enc.getOutputBuffer(encIndex)
-                        if (encoded != null) {
-                            encoded.position(bufferInfo.offset)
-                            encoded.limit(bufferInfo.offset + bufferInfo.size)
-                            flushAudio(bufferInfo.presentationTimeUs + 200_000L)
-                            mux.writeSampleData(videoMuxTrack, encoded, bufferInfo)
+                        val outBuffer = enc.getOutputBuffer(encIndex)
+                        if (outBuffer != null) {
+                            outBuffer.position(bufferInfo.offset)
+                            outBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                            mux.writeSampleData(videoMuxTrack, outBuffer, bufferInfo)
                         }
-                        if (durationUs > 0) {
+                        if (durationUs > 0L) {
                             val now = SystemClock.elapsedRealtime()
                             val percent = (bufferInfo.presentationTimeUs * 100L / durationUs)
                                 .toInt()
                                 .coerceIn(0, 99)
-                            if (now - lastProgressAt >= 350L || percent == 100) {
+                            if (now - lastProgressAt >= 350L) {
                                 lastProgressAt = now
                                 if (percent != lastPercent) {
                                     lastPercent = percent
-                                    onProgress(percent)
+                                    runCatching { onProgress(percent) }
                                 }
                             }
                         }
@@ -269,10 +216,9 @@ object DirectTranscoder {
             }
 
             if (!muxerStarted) return@withContext unsupported("Encoder produced no format")
-            flushAudio(Long.MAX_VALUE)
             mux.stop()
             muxerStopped = true
-            onProgress(100)
+            runCatching { onProgress(100) }
             Result.success(Unit)
         } catch (cancel: CancellationException) {
             throw cancel
@@ -285,21 +231,13 @@ object DirectTranscoder {
             runCatching { decoder?.release() }
             runCatching { encoder?.release() }
             if (muxer != null) {
-                // A failed or cancelled transcode releases the muxer without
-                // stopping it; the caller deletes the partial temp file.
+                if (muxerStarted && !muxerStopped) {
+                    // Partial output is deleted by the caller.
+                }
                 runCatching { muxer.release() }
             }
-            runCatching { videoExtractor?.release() }
-            runCatching { audioExtractor?.release() }
+            runCatching { extractor?.release() }
         }
-    }
-
-    private fun findTrack(extractor: MediaExtractor, prefix: String): Int? {
-        for (index in 0 until extractor.trackCount) {
-            val mime = extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
-            if (mime != null && mime.startsWith(prefix)) return index
-        }
-        return null
     }
 
     private fun unsupported(reason: String): Result<Unit> =

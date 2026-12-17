@@ -7,13 +7,14 @@ import org.junit.Test
 
 class PlaybackProgressTest {
     @Test
-    fun resumesAfterOneMinuteAndBeforeLastMinute() {
+    fun resumesAfterOneMinuteAndBeforeLastNinetySeconds() {
         val progress = PlaybackProgress(
             positionMs = 90_000L,
-            durationMs = 240_000L,
+            durationMs = 300_000L,
             updatedAt = 0L
         )
         assertTrue(progress.isResumable)
+        assertFalse(progress.isFinished)
         assertEquals(90_000L, progress.resumePositionMs)
     }
 
@@ -21,7 +22,7 @@ class PlaybackProgressTest {
     fun doesNotResumeBeforeCheckpoint() {
         val progress = PlaybackProgress(
             positionMs = 45_000L,
-            durationMs = 240_000L,
+            durationMs = 300_000L,
             updatedAt = 0L
         )
         assertFalse(progress.isResumable)
@@ -29,14 +30,28 @@ class PlaybackProgressTest {
     }
 
     @Test
-    fun doesNotResumeInsideLastMinute() {
+    fun insideLastNinetySecondsCountsAsFinished() {
         val progress = PlaybackProgress(
-            positionMs = 200_000L,
-            durationMs = 240_000L,
+            positionMs = 215_000L,
+            durationMs = 300_000L,
             updatedAt = 0L
         )
+        assertTrue(progress.isFinished)
         assertFalse(progress.isResumable)
         assertEquals(0L, progress.resumePositionMs)
+        assertEquals(1f, progress.fraction, 0.0001f)
+    }
+
+    @Test
+    fun justBeforeEndMarginIsStillResumable() {
+        val progress = PlaybackProgress(
+            positionMs = 209_000L,
+            durationMs = 300_000L,
+            updatedAt = 0L
+        )
+        assertFalse(progress.isFinished)
+        assertTrue(progress.isResumable)
+        assertEquals(209_000L, progress.resumePositionMs)
     }
 
     @Test

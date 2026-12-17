@@ -11,7 +11,8 @@ data class VideoTrackInfo(
     val height: Int,
     val rotationDegrees: Int,
     val durationMs: Long,
-    val bitrate: Int
+    val bitrate: Int,
+    val fps: Int = 30
 ) {
     val isHevc: Boolean get() = mime.equals("video/hevc", ignoreCase = true)
     val shortSide: Int get() = minOf(width, height).coerceAtLeast(1)
@@ -75,13 +76,17 @@ object VideoProbe {
                 } else {
                     0
                 }
+                val fps = format.optInt(MediaFormat.KEY_FRAME_RATE).let { value ->
+                    if (value in 1..120) value else 30
+                }
                 return VideoTrackInfo(
                     mime = mime,
                     width = width,
                     height = height,
                     rotationDegrees = ((rotation % 360) + 360) % 360,
                     durationMs = durationMs,
-                    bitrate = bitrate
+                    bitrate = bitrate,
+                    fps = fps
                 )
             }
         } finally {

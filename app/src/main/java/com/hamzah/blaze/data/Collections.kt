@@ -14,7 +14,8 @@ enum class CollectionKind {
     PHOTOS,
     MUSIC,
     CUSTOM,
-    UNCOMPLETED
+    UNCOMPLETED,
+    UNWATCHED
 }
 
 @Immutable
@@ -75,6 +76,13 @@ object CollectionsStore {
             current += MediaCollection("uncompleted", "Uncompleted", CollectionKind.UNCOMPLETED)
             changed = true
         }
+        if (
+            current.none { it.kind == CollectionKind.UNWATCHED } &&
+            "unwatched" !in deleted
+        ) {
+            current += MediaCollection("unwatched", "Unwatched", CollectionKind.UNWATCHED)
+            changed = true
+        }
         if (changed) saveLocked(prefs, current)
         current
     }
@@ -120,6 +128,7 @@ object CollectionsStore {
             )
             CollectionKind.CUSTOM -> emptyList()
             CollectionKind.UNCOMPLETED -> emptyList()
+            CollectionKind.UNWATCHED -> emptyList()
         }
         return fallbacks.firstNotNullOfOrNull { kind ->
             collections.firstOrNull { it.kind == kind }?.id
@@ -135,6 +144,11 @@ object CollectionsStore {
         if (collection.kind == CollectionKind.UNCOMPLETED) {
             return downloaded.count {
                 it.mediaType == MediaType.VIDEO && it.progress?.isResumable == true
+            }
+        }
+        if (collection.kind == CollectionKind.UNWATCHED) {
+            return downloaded.count {
+                it.mediaType == MediaType.VIDEO && it.progress?.hasProgress != true
             }
         }
         return downloaded.count {
@@ -183,7 +197,7 @@ object CollectionsStore {
         saveLocked(prefs, updated)
         val assignments = loadAssignments(prefs).filterValues { it != id }
         saveAssignments(prefs, assignments)
-        if (id in setOf("videos", "music", "photos", "snaptube", "uncompleted")) {
+        if (id in setOf("videos", "music", "photos", "snaptube", "uncompleted", "unwatched")) {
             val deleted = prefs.getStringSet(KEY_DELETED, emptySet()).orEmpty() + id
             prefs.edit().putStringSet(KEY_DELETED, deleted).apply()
         }

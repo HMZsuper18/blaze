@@ -100,8 +100,18 @@ object VideoCompressor {
             ".blaze-hevc-${UUID.randomUUID()}.mp4"
         )
         try {
-            val export: Result<Unit> = if (!plan.scaleToShortSide) {
-                val direct = DirectTranscoder.transcode(file, info, output, plan, onProgress)
+            val directEligible = !plan.scaleToShortSide &&
+                info.mime.equals("video/avc", ignoreCase = true) &&
+                FfmpegCli.isAvailable(context)
+            val export: Result<Unit> = if (directEligible) {
+                val direct = ParallelTranscoder.transcode(
+                    context,
+                    file,
+                    info,
+                    output,
+                    plan,
+                    onProgress
+                )
                 if (direct.isSuccess) {
                     direct
                 } else {
@@ -109,7 +119,7 @@ object VideoCompressor {
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     Log.w(
                         TAG,
-                        "Fast transcode unavailable for ${file.name}: ${error?.message}; using Media3",
+                        "Parallel transcode unavailable for ${file.name}: ${error?.message}; using Media3",
                         error
                     )
                     if (output.exists()) runCatching { output.delete() }
@@ -186,7 +196,7 @@ object VideoCompressor {
             .setiFrameIntervalSeconds(4f)
             .build()
         val audioSettings = AudioEncoderSettings.Builder()
-            .setBitrate(plan.audioBitrate)
+            .setBitrate(96_000)
             .build()
         val encoderFactory = DefaultEncoderFactory.Builder(context.applicationContext)
             .setRequestedVideoEncoderSettings(videoSettings)

@@ -42,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
@@ -548,11 +547,13 @@ internal fun AudioPlayerScreen(
         }
 
         if (controller == null) {
-            LinearProgressIndicator(
+            BlazeLinearProgress(
+                progress = null,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                height = 4.dp
             )
         }
     }

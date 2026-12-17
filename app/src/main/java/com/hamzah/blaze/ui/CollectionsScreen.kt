@@ -84,6 +84,7 @@ fun CollectionsScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateItem()
                     .clickable { onOpenCollection(collection.id) },
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -107,6 +108,7 @@ fun CollectionsScreen(
                                         CollectionKind.MUSIC -> "Default for audio"
                                         CollectionKind.CUSTOM -> "Custom collection"
                                         CollectionKind.UNCOMPLETED -> "Continue watching"
+                                        CollectionKind.UNWATCHED -> "Not watched yet"
                                     }
                                 )
                                 append(" • ")
@@ -117,7 +119,9 @@ fun CollectionsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (collection.kind != CollectionKind.UNCOMPLETED) {
+                    if (collection.kind != CollectionKind.UNCOMPLETED &&
+                        collection.kind != CollectionKind.UNWATCHED
+                    ) {
                         IconButton(onClick = { renameTarget = collection }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_edit),
@@ -244,6 +248,7 @@ private fun NameDialog(
                         error = null
                     },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.large,
                     label = { Text("Name") }
                 )
                 if (error != null) {
