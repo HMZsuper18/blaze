@@ -7,6 +7,7 @@ import com.hamzah.blaze.data.Downloads
 import com.hamzah.blaze.download.DownloadScheduler
 import com.hamzah.blaze.download.Notifications
 import com.hamzah.blaze.engine.YtDlpEngine
+import com.hamzah.blaze.i18n.BlazeLanguage
 import com.hamzah.blaze.util.ThumbnailStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ class BlazeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        BlazeLanguage.init(this)
         Downloads.init(this)
         ThumbnailStore.init(this)
         Notifications.createChannels(this)

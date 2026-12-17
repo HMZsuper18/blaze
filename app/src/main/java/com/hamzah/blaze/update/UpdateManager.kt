@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import com.hamzah.blaze.BuildConfig
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -329,7 +331,7 @@ object UpdateManager {
                 }
                 val request = DownloadManager.Request(Uri.parse(info.apkUrl)).apply {
                     setTitle("Blaze ${info.versionName}")
-                    setDescription("Downloading update")
+                    setDescription(t(ctx, "Downloading update"))
                     setMimeType(APK_MIME)
                     setNotificationVisibility(
                         DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED

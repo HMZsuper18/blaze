@@ -45,6 +45,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hamzah.blaze.R
+import com.hamzah.blaze.i18n.tr
 import com.hamzah.blaze.util.CriticalPermissions
 import com.hamzah.blaze.util.Storage
 
@@ -70,13 +71,13 @@ fun PermissionsGate(onReady: () -> Unit) {
             )
             Spacer(Modifier.height(14.dp))
             Text(
-                "Set up Blaze",
+                tr("Set up Blaze"),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Blaze needs two permissions before it can download anything.",
+                tr("Blaze needs two permissions before it can download anything."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -124,10 +125,10 @@ fun PermissionSetupContent(compact: Boolean, onReady: () -> Unit = {}) {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PermissionRow(
-            title = "Storage access",
-            description = "Allows Blaze to save videos and captions in its own folder.",
+            title = tr("Storage access"),
+            description = tr("Allows Blaze to save videos and captions in its own folder."),
             granted = storageGranted,
-            action = "Grant storage",
+            action = tr("Grant storage"),
             onAction = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     runCatching { context.startActivity(Storage.accessSettingsIntent(context)) }
@@ -139,10 +140,10 @@ fun PermissionSetupContent(compact: Boolean, onReady: () -> Unit = {}) {
         )
 
         PermissionRow(
-            title = "Notifications",
-            description = "Shows download progress and keeps background downloads alive.",
+            title = tr("Notifications"),
+            description = tr("Shows download progress and keeps background downloads alive."),
             granted = notificationsGranted,
-            action = "Allow notifications",
+            action = tr("Allow notifications"),
             onAction = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -150,14 +151,14 @@ fun PermissionSetupContent(compact: Boolean, onReady: () -> Unit = {}) {
                     openNotificationSettings(context)
                 }
             },
-            secondary = if (notificationsGranted) null else "App settings" to {
+            secondary = if (notificationsGranted) null else tr("App settings") to {
                 openNotificationSettings(context)
             }
         )
 
         if (!storageGranted || !notificationsGranted) {
             Text(
-                "The app stays locked until both permissions are granted.",
+                tr("The app stays locked until both permissions are granted."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
@@ -217,7 +218,7 @@ private fun PermissionRow(
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (granted) "Granted" else "Required",
+                    if (granted) tr("Granted") else tr("Required"),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (granted) {
                         MaterialTheme.colorScheme.tertiary

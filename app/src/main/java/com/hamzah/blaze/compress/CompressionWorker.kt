@@ -7,6 +7,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.hamzah.blaze.download.Notifications
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tf
 import com.hamzah.blaze.util.Formatters
 import com.hamzah.blaze.util.Storage
 import java.io.File
@@ -18,8 +20,8 @@ class CompressionWorker(
     override suspend fun getForegroundInfo(): ForegroundInfo =
         Notifications.compressionForeground(
             context = applicationContext,
-            title = "Compressing videos",
-            text = "Preparing…",
+            title = t(applicationContext, "Compressing videos"),
+            text = t(applicationContext, "Preparing…"),
             progress = 0,
             indeterminate = true
         )
@@ -80,8 +82,8 @@ class CompressionWorker(
                     setForeground(
                         Notifications.compressionForeground(
                             context = context,
-                            title = "Compressing videos",
-                            text = "$position of $total • $title",
+                            title = t(context, "Compressing videos"),
+                            text = tf(context, "%d of %d • %s", position, total, title),
                             progress = MediaCompression.state.value.overallProgress,
                             indeterminate = false
                         )
@@ -90,8 +92,8 @@ class CompressionWorker(
                 } else {
                     Notifications.updateCompressionProgress(
                         context,
-                        "Compressing videos",
-                        "$position of $total • $title",
+                        t(context, "Compressing videos"),
+                        tf(context, "%d of %d • %s", position, total, title),
                         MediaCompression.state.value.overallProgress,
                         false
                     )
@@ -105,8 +107,8 @@ class CompressionWorker(
                         lastNotification = now
                         Notifications.updateCompressionProgress(
                             context,
-                            "Compressing videos",
-                            "$position of $total • $title • $percent%",
+                            t(context, "Compressing videos"),
+                            tf(context, "%d of %d • %s • %d%%", position, total, title, percent),
                             state.overallProgress,
                             false
                         )
@@ -160,10 +162,26 @@ class CompressionWorker(
             if (!isStopped && (completed > 0 || skipped > 0 || failed > 0)) {
                 val summary = buildList {
                     if (completed > 0) {
-                        add("Compressed $completed video${if (completed == 1) "" else "s"} • saved ${Formatters.bytes(savedBytes)}")
+                        add(
+                            if (completed == 1) {
+                                tf(
+                                    context,
+                                    "Compressed %d video • saved %s",
+                                    completed,
+                                    Formatters.bytes(savedBytes)
+                                )
+                            } else {
+                                tf(
+                                    context,
+                                    "Compressed %d videos • saved %s",
+                                    completed,
+                                    Formatters.bytes(savedBytes)
+                                )
+                            }
+                        )
                     }
-                    if (skipped > 0) add("$skipped already efficient and skipped")
-                    if (failed > 0) add("$failed could not be compressed")
+                    if (skipped > 0) add(tf(context, "%d already efficient and skipped", skipped))
+                    if (failed > 0) add(tf(context, "%d could not be compressed", failed))
                 }.joinToString(" • ")
                 Notifications.compressionFinished(context, summary)
             }

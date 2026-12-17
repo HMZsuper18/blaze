@@ -14,6 +14,8 @@ import androidx.core.app.NotificationManagerCompat
 import com.hamzah.blaze.MainActivity
 import com.hamzah.blaze.R
 import com.hamzah.blaze.data.DownloadRecord
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tf
 import java.io.File
 
 object Notifications {
@@ -32,25 +34,25 @@ object Notifications {
         val manager = context.getSystemService(NotificationManager::class.java)
         val downloadChannel = NotificationChannel(
             CHANNEL_DOWNLOADS,
-            context.getString(R.string.channel_downloads),
+            t(context, "Downloads"),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = context.getString(R.string.channel_downloads_description)
+            description = t(context, "Background download progress")
             setShowBadge(false)
         }
         val completeChannel = NotificationChannel(
             CHANNEL_COMPLETE,
-            context.getString(R.string.channel_complete),
+            t(context, "Finished downloads"),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = context.getString(R.string.channel_complete_description)
+            description = t(context, "Download results and warnings")
         }
         val compressionChannel = NotificationChannel(
             CHANNEL_COMPRESSION,
-            context.getString(R.string.channel_compression),
+            t(context, "Video compression"),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = context.getString(R.string.channel_compression_description)
+            description = t(context, "Background HEVC compression progress")
             setShowBadge(false)
         }
         manager.createNotificationChannel(downloadChannel)
@@ -96,7 +98,7 @@ object Notifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
             .setContentIntent(openApp(context))
-            .addAction(0, "Cancel", cancelAction(context, recordId))
+            .addAction(0, t(context, "Cancel"), cancelAction(context, recordId))
             .build()
     }
 
@@ -105,7 +107,7 @@ object Notifications {
             context = context,
             recordId = 0L,
             title = context.getString(R.string.app_name),
-            text = "Preparing download…",
+            text = t(context, "Preparing download…"),
             progress = 0,
             indeterminate = true
         )
@@ -171,7 +173,7 @@ object Notifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
             .setContentIntent(openApp(context))
-            .addAction(0, "Cancel", compressionCancelAction(context))
+            .addAction(0, t(context, "Cancel"), compressionCancelAction(context))
             .build()
     }
 
@@ -190,7 +192,7 @@ object Notifications {
     fun compressionFinished(context: Context, summary: String) {
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
             .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("Video compression finished")
+            .setContentTitle(t(context, "Video compression finished"))
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .setAutoCancel(true)
@@ -201,7 +203,7 @@ object Notifications {
     fun compatibilityFinished(context: Context, summary: String) {
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
             .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("Videos ready for other apps")
+            .setContentTitle(t(context, "Videos ready for other apps"))
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .setAutoCancel(true)
@@ -219,14 +221,14 @@ object Notifications {
         val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_stat_blaze)
             .setContentTitle(title)
-            .setContentText("Queued…")
+            .setContentText(t(context, "Queued…"))
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setProgress(0, 0, true)
             .setContentIntent(openApp(context))
-            .addAction(0, "Cancel", cancelAction(context, recordId))
+            .addAction(0, t(context, "Cancel"), cancelAction(context, recordId))
         notifySafely(context, PROGRESS_ID, builder.build())
     }
 
@@ -248,15 +250,15 @@ object Notifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
             .setContentIntent(openApp(context))
-            .addAction(0, "Cancel", cancelAction(context, record.id))
+            .addAction(0, t(context, "Cancel"), cancelAction(context, record.id))
         notifySafely(context, PROGRESS_ID, builder.build())
     }
 
     fun completed(context: Context, record: DownloadRecord, warning: String?) {
-        val text = if (warning.isNullOrBlank()) "Download complete." else warning
+        val text = if (warning.isNullOrBlank()) t(context, "Download complete.") else t(context, warning)
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
             .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("${record.title} • done")
+            .setContentTitle(tf(context, "%s • done", record.title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
@@ -267,8 +269,8 @@ object Notifications {
     fun failed(context: Context, record: DownloadRecord, error: String) {
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
             .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("${record.title} • failed")
-            .setContentText(error)
+            .setContentTitle(tf(context, "%s • failed", record.title))
+            .setContentText(t(context, error))
             .setStyle(NotificationCompat.BigTextStyle().bigText(error))
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
@@ -278,7 +280,7 @@ object Notifications {
     fun canceled(context: Context, record: DownloadRecord) {
         val builder = NotificationCompat.Builder(context, CHANNEL_COMPLETE)
             .setSmallIcon(R.drawable.ic_stat_blaze)
-            .setContentTitle("${record.title} • canceled")
+            .setContentTitle(tf(context, "%s • canceled", record.title))
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
         notifySafely(context, completionId(record.id), builder.build())

@@ -77,6 +77,8 @@ import androidx.core.content.FileProvider
 import androidx.media3.session.MediaController
 import coil3.compose.AsyncImage
 import com.hamzah.blaze.R
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tr
 import com.hamzah.blaze.playback.PlaybackBridge
 import com.hamzah.blaze.util.AmbientBackdrop
 import com.hamzah.blaze.util.AmbientImages
@@ -270,7 +272,7 @@ internal fun AudioPlayerScreen(
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(send, "Share song"))
+            context.startActivity(Intent.createChooser(send, t(context, "Share song")))
         }
         Unit
     }
@@ -308,7 +310,7 @@ internal fun AudioPlayerScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            "Now playing",
+                            tr("Now playing"),
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -318,7 +320,7 @@ internal fun AudioPlayerScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_chevron_down),
-                                contentDescription = "Minimize player",
+                                contentDescription = tr("Minimize player"),
                                 modifier = Modifier.size(28.dp)
                             )
                         }
@@ -327,14 +329,14 @@ internal fun AudioPlayerScreen(
                         IconButton(onClick = { volumeOpen = true }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_volume),
-                                contentDescription = "Volume",
+                                contentDescription = tr("Volume"),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         IconButton(onClick = onEnterPip) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_pip),
-                                contentDescription = "Picture in picture",
+                                contentDescription = tr("Picture in picture"),
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -353,12 +355,12 @@ internal fun AudioPlayerScreen(
                     Tab(
                         selected = !lyricsTab,
                         onClick = { lyricsTab = false },
-                        text = { Text("Music") }
+                        text = { Text(tr("Music")) }
                     )
                     Tab(
                         selected = lyricsTab,
                         onClick = { lyricsTab = true },
-                        text = { Text("Lyrics") }
+                        text = { Text(tr("Lyrics")) }
                     )
                 }
 
@@ -620,13 +622,13 @@ private fun AudioPlayerControls(
         ) {
             Icon(
                 painter = painterResource(if (favorite) R.drawable.ic_favorite else R.drawable.ic_favorite_border),
-                contentDescription = if (favorite) "Unlike" else "Like"
+                contentDescription = if (favorite) tr("Unlike") else tr("Like")
             )
         }
         IconButton(onClick = onShare) {
             Icon(
                 painter = painterResource(R.drawable.ic_share),
-                contentDescription = "Share song",
+                contentDescription = tr("Share song"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -679,7 +681,7 @@ private fun AudioPlayerControls(
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_shuffle),
-                contentDescription = if (shuffleOn) "Shuffle on" else "Shuffle off",
+                contentDescription = if (shuffleOn) tr("Shuffle on") else tr("Shuffle off"),
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -689,7 +691,7 @@ private fun AudioPlayerControls(
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_skip_previous),
-                contentDescription = "Previous",
+                contentDescription = tr("Previous"),
                 modifier = Modifier.size(32.dp)
             )
         }
@@ -706,7 +708,7 @@ private fun AudioPlayerControls(
                 painter = painterResource(
                     if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
                 ),
-                contentDescription = if (isPlaying) "Pause" else "Play",
+                contentDescription = if (isPlaying) tr("Pause") else tr("Play"),
                 modifier = Modifier.size(36.dp)
             )
         }
@@ -716,7 +718,7 @@ private fun AudioPlayerControls(
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_skip_next),
-                contentDescription = "Next",
+                contentDescription = tr("Next"),
                 modifier = Modifier.size(32.dp)
             )
         }
@@ -727,9 +729,9 @@ private fun AudioPlayerControls(
             Icon(
                 painter = painterResource(R.drawable.ic_repeat),
                 contentDescription = when (repeatMode) {
-                    1 -> "Repeat one"
-                    2 -> "Repeat all"
-                    else -> "Repeat off"
+                    1 -> tr("Repeat one")
+                    2 -> tr("Repeat all")
+                    else -> tr("Repeat off")
                 },
                 modifier = Modifier.size(24.dp)
             )
@@ -761,7 +763,7 @@ private fun AudioArtwork(
             if (model != null && !artFailed) {
                 AsyncImage(
                     model = imageModel,
-                    contentDescription = "Album art",
+                    contentDescription = tr("Album art"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                     onError = { onImageError() }
@@ -782,13 +784,13 @@ private fun LyricsView(
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    "No lyrics available",
+                    tr("No lyrics available"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Download captions with this song to see lyrics here.",
+                    tr("Download captions with this song to see lyrics here."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -851,7 +853,7 @@ private fun VolumeSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Volume",
+                    tr("Volume"),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
@@ -885,7 +887,7 @@ private fun VolumeSheet(
                 )
             }
             Text(
-                "0–100% follows the system volume. 100–500% uses the app loudness boost and may distort.",
+                tr("0–100% follows the system volume. 100–500% uses the app loudness boost and may distort."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

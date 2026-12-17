@@ -13,6 +13,8 @@ import com.hamzah.blaze.data.Downloads
 import com.hamzah.blaze.data.MediaType
 import com.hamzah.blaze.engine.SubtitleSelector
 import com.hamzah.blaze.engine.YtDlpEngine
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tf
 import com.hamzah.blaze.util.FileNaming
 import com.hamzah.blaze.util.Storage
 import com.yausername.youtubedl_android.YoutubeDL
@@ -86,8 +88,8 @@ class DownloadQueueWorker(
             setForeground(
                 Notifications.foreground(
                     applicationContext,
-                    record.copy(title = "Reading video…"),
-                    "Reading video…",
+                    record.copy(title = t(applicationContext, "Reading video…")),
+                    t(applicationContext, "Reading video…"),
                     0,
                     true
                 )
@@ -182,7 +184,7 @@ class DownloadQueueWorker(
             Notifications.foreground(
                 applicationContext,
                 current,
-                "Preparing downloader…",
+                t(applicationContext, "Preparing downloader…"),
                 0,
                 true
             )
@@ -200,7 +202,7 @@ class DownloadQueueWorker(
                 Notifications.foreground(
                     applicationContext,
                     current,
-                    "Connecting…",
+                    t(applicationContext, "Connecting…"),
                     0,
                     true
                 )
@@ -224,13 +226,13 @@ class DownloadQueueWorker(
                         applicationContext,
                         current,
                         if (progress <= 0) {
-                            "Connecting…"
+                            t(applicationContext, "Connecting…")
                         } else if (progress >= 95) {
-                            "Finishing…"
+                            t(applicationContext, "Finishing…")
                         } else if (current.mediaType == MediaType.IMAGE) {
-                            "Downloading photos… $progress%"
+                            tf(applicationContext, "Downloading photos… %d%%", progress)
                         } else {
-                            "Downloading… $progress%"
+                            tf(applicationContext, "Downloading… %d%%", progress)
                         },
                         progress,
                         progress <= 0

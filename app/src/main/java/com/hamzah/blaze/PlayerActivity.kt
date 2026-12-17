@@ -29,6 +29,8 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.hamzah.blaze.data.DownloadedMedia
 import com.hamzah.blaze.data.MediaType
+import com.hamzah.blaze.i18n.BlazeLanguage
+import com.hamzah.blaze.i18n.BlazeLocale
 import com.hamzah.blaze.data.PlaybackProgressStore
 import com.hamzah.blaze.playback.PlaybackService
 import com.hamzah.blaze.ui.PlayerScreen
@@ -86,7 +88,9 @@ class PlayerActivity : ComponentActivity() {
             }
         })
 
+        BlazeLanguage.init(this)
         setContent {
+            BlazeLocale {
             BlazeTheme(darkTheme = true) {
                 val activeController by controllerState.collectAsState()
                 val inPip by pipMode.collectAsState()
@@ -105,6 +109,7 @@ class PlayerActivity : ComponentActivity() {
                         onEnterPip = { minimizeToPip() }
                     )
                 }
+            }
             }
         }
 

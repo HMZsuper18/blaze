@@ -123,6 +123,8 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.hamzah.blaze.R
 import com.hamzah.blaze.data.MediaType
+import com.hamzah.blaze.i18n.tr
+import com.hamzah.blaze.i18n.trf
 import com.hamzah.blaze.playback.CaptionPrefs
 import com.hamzah.blaze.playback.PlaybackBridge
 import com.hamzah.blaze.util.AmbientBackdrop
@@ -807,7 +809,7 @@ fun PlayerScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Back",
+                            contentDescription = tr("Back"),
                             tint = Color.White
                         )
                     }
@@ -822,7 +824,7 @@ fun PlayerScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            "Video",
+                            tr("Video"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(end = 12.dp)
@@ -847,7 +849,7 @@ fun PlayerScreen(
                             painter = painterResource(
                                 if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
                             ),
-                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            contentDescription = if (isPlaying) tr("Pause") else tr("Play"),
                             tint = Color.White,
                             modifier = Modifier.size(44.dp)
                         )
@@ -933,7 +935,7 @@ fun PlayerScreen(
                             TextButton(onClick = onEnterPip) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_pip),
-                                    contentDescription = "Picture in picture",
+                                    contentDescription = tr("Picture in picture"),
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -946,7 +948,7 @@ fun PlayerScreen(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_volume),
-                                contentDescription = "Volume",
+                                contentDescription = tr("Volume"),
                                 tint = if (volumeOpen) MaterialTheme.colorScheme.primary else Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1066,7 +1068,7 @@ private fun SeekRippleOverlay(
                 }
                 Spacer(Modifier.height(7.dp))
                 Text(
-                    text = "${seek.seconds} seconds",
+                    text = trf("%d seconds", seek.seconds),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1364,7 +1366,7 @@ private fun VolumePanel(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Volume",
+                tr("Volume"),
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
@@ -1378,7 +1380,7 @@ private fun VolumePanel(
             )
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = onClose) {
-                Text("Done", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Done"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1398,7 +1400,7 @@ private fun VolumePanel(
             }
         }
         Text(
-            "0–100% follows the system volume. 100–500% uses the app loudness boost and may distort.",
+            tr("0–100% follows the system volume. 100–500% uses the app loudness boost and may distort."),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp
         )

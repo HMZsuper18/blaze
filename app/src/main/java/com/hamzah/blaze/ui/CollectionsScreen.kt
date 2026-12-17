@@ -41,6 +41,11 @@ import com.hamzah.blaze.data.CollectionsStore
 import com.hamzah.blaze.data.DownloadedMedia
 import com.hamzah.blaze.data.MediaCollection
 import com.hamzah.blaze.data.MediaType
+import com.hamzah.blaze.i18n.collectionName
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tr
+import com.hamzah.blaze.i18n.trf
+import com.hamzah.blaze.i18n.trItems
 
 @Composable
 fun CollectionsScreen(
@@ -66,7 +71,7 @@ fun CollectionsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Organize your media",
+                    tr("Organize your media"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -74,7 +79,7 @@ fun CollectionsScreen(
                 FilledTonalButton(onClick = { showAdd = true }) {
                     Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("New")
+                    Text(tr("New"))
                 }
             }
         }
@@ -96,24 +101,25 @@ fun CollectionsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(collection.name, style = MaterialTheme.typography.titleMedium)
+                        Text(collectionName(collection.name, collection.kind.name), style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(3.dp))
                         Text(
                             buildString {
                                 append(
-                                    when (collection.kind) {
-                                        CollectionKind.SNAPTUBE -> "Default for Snaptube"
-                                        CollectionKind.VIDEOS -> "Default for videos"
-                                        CollectionKind.PHOTOS -> "Default for photos"
-                                        CollectionKind.MUSIC -> "Default for audio"
-                                        CollectionKind.CUSTOM -> "Custom collection"
-                                        CollectionKind.UNCOMPLETED -> "Continue watching"
-                                        CollectionKind.UNWATCHED -> "Not watched yet"
-                                    }
+                                    tr(
+                                        when (collection.kind) {
+                                            CollectionKind.SNAPTUBE -> "Default for Snaptube"
+                                            CollectionKind.VIDEOS -> "Default for videos"
+                                            CollectionKind.PHOTOS -> "Default for photos"
+                                            CollectionKind.MUSIC -> "Default for audio"
+                                            CollectionKind.CUSTOM -> "Custom collection"
+                                            CollectionKind.UNCOMPLETED -> "Continue watching"
+                                            CollectionKind.UNWATCHED -> "Not watched yet"
+                                        }
+                                    )
                                 )
                                 append(" • ")
-                                append(count)
-                                append(if (count == 1) " item" else " items")
+                                append(trItems(count))
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -125,7 +131,7 @@ fun CollectionsScreen(
                         IconButton(onClick = { renameTarget = collection }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_edit),
-                                contentDescription = "Rename",
+                                contentDescription = tr("Rename"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -133,7 +139,7 @@ fun CollectionsScreen(
                         IconButton(onClick = { deleteTarget = collection }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_delete),
-                                contentDescription = "Delete",
+                                contentDescription = tr("Delete"),
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -145,7 +151,7 @@ fun CollectionsScreen(
 
         item {
             Text(
-                "Long-press a media card to select it, then move selected items to a collection.",
+                tr("Long-press a media card to select it, then move selected items to a collection."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp)
@@ -155,7 +161,7 @@ fun CollectionsScreen(
 
     if (showAdd) {
         NameDialog(
-            title = "New collection",
+            title = tr("New collection"),
             initial = "",
             confirm = "Create",
             onDismiss = { showAdd = false },
@@ -175,7 +181,7 @@ fun CollectionsScreen(
     val rename = renameTarget
     if (rename != null) {
         NameDialog(
-            title = "Rename collection",
+            title = tr("Rename collection"),
             initial = rename.name,
             confirm = "Save",
             onDismiss = { renameTarget = null },
@@ -194,12 +200,13 @@ fun CollectionsScreen(
 
     val delete = deleteTarget
     if (delete != null) {
+        val deleteName = collectionName(delete.name, delete.kind.name)
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete “${delete.name}”?") },
+            title = { Text(trf("Delete “%s”?", deleteName)) },
             text = {
                 Text(
-                    "The collection is removed. Its media stays in Blaze and moves to its default collection or All."
+                    tr("The collection is removed. Its media stays in Blaze and moves to its default collection or All.")
                 )
             },
             confirmButton = {
@@ -213,12 +220,12 @@ fun CollectionsScreen(
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("Delete")
+                    Text(tr("Delete"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -233,12 +240,14 @@ private fun NameDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Boolean
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
+
         text = {
             Column {
                 OutlinedTextField(
@@ -249,7 +258,7 @@ private fun NameDialog(
                     },
                     singleLine = true,
                     shape = MaterialTheme.shapes.large,
-                    label = { Text("Name") }
+                    label = { Text(tr("Name")) }
                 )
                 if (error != null) {
                     Spacer(Modifier.height(6.dp))
@@ -265,16 +274,16 @@ private fun NameDialog(
             TextButton(
                 onClick = {
                     if (!onConfirm(name)) {
-                        error = "That name is already used."
+                        error = t(context, "That name is already used.")
                     }
                 }
             ) {
-                Text(confirm)
+                Text(tr(confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(tr("Cancel"))
             }
         }
     )

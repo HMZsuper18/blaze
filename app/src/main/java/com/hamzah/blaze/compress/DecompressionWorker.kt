@@ -13,6 +13,8 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.hamzah.blaze.download.Notifications
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tf
 import com.hamzah.blaze.util.Storage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -173,8 +175,8 @@ class DecompressionWorker(
     override suspend fun getForegroundInfo(): ForegroundInfo =
         Notifications.compressionForeground(
             context = applicationContext,
-            title = "Making videos compatible",
-            text = "Preparing…",
+            title = t(applicationContext, "Making videos compatible"),
+            text = t(applicationContext, "Preparing…"),
             progress = 0,
             indeterminate = true
         )
@@ -205,8 +207,8 @@ class DecompressionWorker(
             setForeground(
                 Notifications.compressionForeground(
                     context = context,
-                    title = "Making videos compatible",
-                    text = if (total == 1) "Preparing…" else "Preparing $total videos…",
+                    title = t(context, "Making videos compatible"),
+                    text = if (total == 1) t(context, "Preparing…") else tf(context, "Preparing %d videos…", total),
                     progress = 0,
                     indeterminate = false
                 )
@@ -240,8 +242,8 @@ class DecompressionWorker(
                             synchronized(notifyLock) {
                                 Notifications.updateCompressionProgress(
                                     context,
-                                    "Making videos compatible",
-                                    "$position of $total • $title",
+                                    t(context, "Making videos compatible"),
+                                    tf(context, "%d of %d • %s", position, total, title),
                                     DecompressionQueue.state.value.overallProgress,
                                     false
                                 )
@@ -268,15 +270,18 @@ class DecompressionWorker(
                 DecompressionSummary(total = total, completed = done, failed = bad)
             )
             if (!isStopped && (done > 0 || bad > 0)) {
-                val summary = buildString {
+                val summary = buildList {
                     if (done > 0) {
-                        append("$done video${if (done == 1) "" else "s"} ready for other apps")
+                        add(
+                            if (done == 1) {
+                                tf(context, "%d video ready for other apps", done)
+                            } else {
+                                tf(context, "%d videos ready for other apps", done)
+                            }
+                        )
                     }
-                    if (bad > 0) {
-                        if (isNotEmpty()) append(" • ")
-                        append("$bad could not be changed")
-                    }
-                }
+                    if (bad > 0) add(tf(context, "%d could not be changed", bad))
+                }.joinToString(" • ")
                 Notifications.compatibilityFinished(context, summary)
             }
             return Result.success()

@@ -121,6 +121,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
+import com.hamzah.blaze.BuildConfig
 import com.hamzah.blaze.PlayerActivity
 import com.hamzah.blaze.ShareActivity
 import com.hamzah.blaze.R
@@ -144,6 +145,14 @@ import com.hamzah.blaze.data.SnaptubeImporter
 import com.hamzah.blaze.download.DownloadScheduler
 import com.hamzah.blaze.download.Notifications
 import com.hamzah.blaze.engine.YtDlpEngine
+import com.hamzah.blaze.i18n.BlazeLanguage
+import com.hamzah.blaze.i18n.LocalBlazeArabic
+import com.hamzah.blaze.i18n.collectionName
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tf
+import com.hamzah.blaze.i18n.tr
+import com.hamzah.blaze.i18n.trf
+import com.hamzah.blaze.i18n.trItems
 import com.hamzah.blaze.util.CriticalPermissions
 import com.hamzah.blaze.util.AudioWaveform
 import com.hamzah.blaze.util.FileActions
@@ -314,7 +323,7 @@ fun BlazeRoot() {
     }
     LaunchedEffect(updateMessage) {
         updateMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, t(context, it), Toast.LENGTH_SHORT).show()
             UpdateManager.consumeMessage()
         }
     }
@@ -468,7 +477,7 @@ fun BlazeRoot() {
                             .onFailure {
                                 Toast.makeText(
                                     context,
-                                    "Open app settings and allow all files access",
+                                    t(context, "Open app settings and allow all files access"),
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -494,7 +503,7 @@ fun BlazeRoot() {
                     onPlay = { record -> FileActions.play(context, record) },
                     onOpenFolder = { record ->
                         record.folderPath?.let { FileActions.openFolder(context, File(it)) }
-                            ?: Toast.makeText(context, "Folder not available", Toast.LENGTH_SHORT).show()
+                            ?: Toast.makeText(context, t(context, "Folder not available"), Toast.LENGTH_SHORT).show()
                     },
                     onPlayDownloaded = { item, playlist ->
                         if (item.mediaType == MediaType.IMAGE) {
@@ -512,7 +521,7 @@ fun BlazeRoot() {
                             } else {
                                 Toast.makeText(
                                     context,
-                                    "Could not delete that item",
+                                    t(context, "Could not delete that item"),
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -552,15 +561,21 @@ fun BlazeRoot() {
                     menuOpen = false
                     UpdateManager.checkManually(context)
                 },
+                onToggleLanguage = {
+                    menuOpen = false
+                    BlazeLanguage.toggle(context)
+                    Notifications.createChannels(context)
+                },
                 uncompressedCount = uncompressedPaths.size,
                 compressionActive = compressionState.active,
                 onCompressAll = {
                     menuOpen = false
                     val added = MediaCompression.enqueueAll(context, uncompressedPaths)
                     val message = when {
-                        compressionState.active -> "Compressing videos in the background"
-                        added > 0 -> "Compressing ${added} video${if (added == 1) "" else "s"} in the background"
-                        else -> "Videos are already queued"
+                        compressionState.active -> t(context, "Compressing videos in the background")
+                        added == 1 -> t(context, "Compressing 1 video in the background")
+                        added > 0 -> tf(context, "Compressing %d videos in the background", added)
+                        else -> t(context, "Videos are already queued")
                     }
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
@@ -594,13 +609,12 @@ fun BlazeRoot() {
                         context,
                         targets.map { it.mainFile.absolutePath }
                     )
-                    val label = if (added == 1) "1 video" else "$added videos"
                     Toast.makeText(
                         context,
-                        if (added > 0) {
-                            "Making $label compatible in the background"
-                        } else {
-                            "Videos are already queued"
+                        when {
+                            added == 1 -> t(context, "Making 1 video compatible in the background")
+                            added > 0 -> tf(context, "Making %d videos compatible in the background", added)
+                            else -> t(context, "Videos are already queued")
                         },
                         Toast.LENGTH_SHORT
                     ).show()
@@ -635,18 +649,21 @@ fun BlazeRoot() {
             title = {
                 Text(
                     if (selectedItems.size == 1) {
-                        "Delete this item?"
+                        tr("Delete this item?")
                     } else {
-                        "Delete ${selectedItems.size} items?"
+                        trf("Delete %d items?", selectedItems.size)
                     }
                 )
             },
             text = {
                 Text(
                     if (directCount > 0) {
-                        "This permanently deletes the selected media. $directCount SnapTube item(s) will also delete their original file and captions. This cannot be undone."
+                        trf(
+                            "This permanently deletes the selected media. %d SnapTube item(s) will also delete their original file and captions. This cannot be undone.",
+                            directCount
+                        )
                     } else {
-                        "This permanently deletes the selected media and captions. This cannot be undone."
+                        tr("This permanently deletes the selected media and captions. This cannot be undone.")
                     }
                 )
             },
@@ -666,9 +683,9 @@ fun BlazeRoot() {
                             Toast.makeText(
                                 context,
                                 if (deleted == selectedItems.size) {
-                                    "Deleted $deleted item(s)"
+                                    tf(context, "Deleted %d item(s)", deleted)
                                 } else {
-                                    "Deleted $deleted of ${selectedItems.size} item(s)"
+                                    tf(context, "Deleted %d of %d item(s)", deleted, selectedItems.size)
                                 },
                                 Toast.LENGTH_SHORT
                             ).show()
@@ -678,12 +695,12 @@ fun BlazeRoot() {
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("Delete")
+                    Text(tr("Delete"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteSelectedDialog = false }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -701,12 +718,12 @@ fun BlazeRoot() {
                     .padding(bottom = 24.dp)
             ) {
                 Text(
-                    "Move ${moveTargets.size} item(s)",
+                    trf("Move %d item(s)", moveTargets.size),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
                 )
                 Text(
-                    "No collection",
+                    tr("No collection"),
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -727,7 +744,7 @@ fun BlazeRoot() {
                     }
                     .forEach { collection ->
                         Text(
-                            collection.name,
+                            collectionName(collection.name, collection.kind.name),
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -743,7 +760,7 @@ fun BlazeRoot() {
                         )
                     }
                 Text(
-                    "New collection…",
+                    tr("New collection…"),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
@@ -770,7 +787,7 @@ fun BlazeRoot() {
         var newError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showNewCollectionForMove = false },
-            title = { Text("New collection") },
+            title = { Text(tr("New collection")) },
             text = {
                 Column {
                     OutlinedTextField(
@@ -781,7 +798,7 @@ fun BlazeRoot() {
                         },
                         singleLine = true,
                         shape = MaterialTheme.shapes.large,
-                        label = { Text("Name") }
+                        label = { Text(tr("Name")) }
                     )
                     if (newError != null) {
                         Spacer(Modifier.height(6.dp))
@@ -798,7 +815,7 @@ fun BlazeRoot() {
                     onClick = {
                         val created = CollectionsStore.create(context, newName, collections)
                         if (created == null) {
-                            newError = "That name is already used."
+                            newError = t(context, "That name is already used.")
                         } else {
                             moveTargets.forEach {
                                 CollectionsStore.assign(context, it, created.id)
@@ -809,12 +826,12 @@ fun BlazeRoot() {
                         }
                     }
                 ) {
-                    Text("Create and move")
+                    Text(tr("Create and move"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showNewCollectionForMove = false }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -917,7 +934,7 @@ private fun DownloadsScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 if (selectedCollectionId != null) {
                     Text(
-                        "No media in this collection.",
+                        tr("No media in this collection."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 24.dp)
@@ -930,7 +947,7 @@ private fun DownloadsScreen(
 
         if (active.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionHeader("Downloading")
+                SectionHeader(tr("Downloading"))
             }
             gridItems(
                 active,
@@ -953,7 +970,7 @@ private fun DownloadsScreen(
         if (failed.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Spacer(Modifier.height(8.dp))
-                SectionHeader("Failed")
+                SectionHeader(tr("Failed"))
             }
             gridItems(
                 failed,
@@ -976,7 +993,7 @@ private fun DownloadsScreen(
         if (visibleDownloaded.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Spacer(Modifier.height(8.dp))
-                SectionHeader("Downloaded") {
+                SectionHeader(tr("Downloaded")) {
                     ViewModeSwitch(
                         gridMode = gridMode,
                         onList = { gridMode = false },
@@ -1022,13 +1039,13 @@ private fun DownloadsScreen(
     if (target != null) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text(if (target.directSource) "Delete this SnapTube item?" else "Delete this video?") },
+            title = { Text(if (target.directSource) tr("Delete this SnapTube item?") else tr("Delete this video?")) },
             text = {
                 Text(
                     if (target.directSource) {
-                        "This permanently deletes the original SnapTube file and its captions. This cannot be undone."
+                        tr("This permanently deletes the original SnapTube file and its captions. This cannot be undone.")
                     } else {
-                        "This permanently deletes the video, audio and captions in this item. This cannot be undone."
+                        tr("This permanently deletes the video, audio and captions in this item. This cannot be undone.")
                     }
                 )
             },
@@ -1042,12 +1059,12 @@ private fun DownloadsScreen(
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 ) {
-                    Text("Delete")
+                    Text(tr("Delete"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         )
@@ -1073,7 +1090,7 @@ private fun CollectionFilterRow(
         FilterChip(
             selected = selected == null,
             onClick = { onSelect(null) },
-            label = { Text("All") },
+            label = { Text(tr("All")) },
             shape = CircleShape,
             colors = chipColors
         )
@@ -1081,7 +1098,7 @@ private fun CollectionFilterRow(
             FilterChip(
                 selected = selected == collection.id,
                 onClick = { onSelect(collection.id) },
-                label = { Text(collection.name) },
+                label = { Text(collectionName(collection.name, collection.kind.name)) },
                 shape = CircleShape,
                 colors = chipColors
             )
@@ -1106,20 +1123,20 @@ private fun StoragePermissionCard(onGrantAccess: () -> Unit) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Storage access needed",
+                    tr("Storage access needed"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "Blaze writes downloads to its own folder on your storage. Android needs “All files access” for that folder.",
+                tr("Blaze writes downloads to its own folder on your storage. Android needs “All files access” for that folder."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
             Spacer(Modifier.height(12.dp))
             Button(onClick = onGrantAccess) {
-                Text("Grant access")
+                Text(tr("Grant access"))
             }
         }
     }
@@ -1148,20 +1165,20 @@ private fun EmptyState(onAddLink: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "Nothing downloaded yet",
+            tr("Nothing downloaded yet"),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Share a link to Blaze or add one here.\nPick video or audio, quality and captions, then download.",
+            tr("Share a link to Blaze or add one here.\nPick video or audio, quality and captions, then download."),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(16.dp))
         Button(onClick = onAddLink) {
-            Text("Add a link")
+            Text(tr("Add a link"))
         }
     }
 }
@@ -1180,7 +1197,7 @@ private fun AddLinkDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add a link") },
+        title = { Text(tr("Add a link")) },
         text = {
             Column {
                 OutlinedTextField(
@@ -1192,13 +1209,13 @@ private fun AddLinkDialog(
                     singleLine = false,
                     maxLines = 4,
                     shape = MaterialTheme.shapes.large,
-                    label = { Text("Link") },
-                    placeholder = { Text("Paste a URL") },
+                    label = { Text(tr("Link")) },
+                    placeholder = { Text(tr("Paste a URL")) },
                     isError = error != null
                 )
                 if (error == null) {
                     Text(
-                        "Supports YouTube, TikTok and Instagram links.",
+                        tr("Supports YouTube, TikTok and Instagram links."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1216,7 +1233,7 @@ private fun AddLinkDialog(
                             }
                     }
                 ) {
-                    Text("Paste from clipboard")
+                    Text(tr("Paste from clipboard"))
                 }
                 if (error != null) {
                     Text(
@@ -1232,18 +1249,18 @@ private fun AddLinkDialog(
                 onClick = {
                     val link = UrlExtractor.extract(value)
                     if (link == null) {
-                        error = "That is not a supported link."
+                        error = t(context, "That is not a supported link.")
                     } else {
                         onContinue(link.url)
                     }
                 }
             ) {
-                Text("Continue")
+                Text(tr("Continue"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(tr("Cancel"))
             }
         }
     )
@@ -1281,7 +1298,7 @@ private fun ViewModeSwitch(
             selected = !gridMode,
             onClick = onList,
             shape = CircleShape,
-            label = { Text("List") },
+            label = { Text(tr("List")) },
             leadingIcon = {
                 Icon(
                     painter = painterResource(R.drawable.ic_list),
@@ -1295,7 +1312,7 @@ private fun ViewModeSwitch(
             selected = gridMode,
             onClick = onGrid,
             shape = CircleShape,
-            label = { Text("Grid") },
+            label = { Text(tr("Grid")) },
             leadingIcon = {
                 Icon(
                     painter = painterResource(R.drawable.ic_grid),
@@ -1379,9 +1396,9 @@ private fun DownloadCard(
                             append(" • ")
                             append(
                                 when (record.mediaType) {
-                                    MediaType.VIDEO -> "Video"
-                                    MediaType.AUDIO -> "Audio"
-                                    MediaType.IMAGE -> "Photos"
+                                    MediaType.VIDEO -> tr("Video")
+                                    MediaType.AUDIO -> tr("Audio")
+                                    MediaType.IMAGE -> tr("Photos")
                                 }
                             )
                             if (record.mediaType == MediaType.VIDEO && record.quality != null) {
@@ -1391,7 +1408,7 @@ private fun DownloadCard(
                             }
                             if (record.captionsWanted && record.captionLang != null) {
                                 append(" • ")
-                                append(if (record.captionLang == "ar") "Arabic SRT" else "English SRT")
+                                append(if (record.captionLang == "ar") tr("Arabic SRT") else tr("English SRT"))
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -1417,7 +1434,7 @@ private fun DownloadCard(
                     Spacer(Modifier.width(2.dp))
                     IconAction(
                         painter = painterResource(R.drawable.ic_cancel),
-                        description = "Cancel download",
+                        description = tr("Cancel download"),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onCancel
                     )
@@ -1432,7 +1449,7 @@ private fun DownloadCard(
             if (!message.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    message,
+                    tr(message),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (record.status == DownloadStatus.FAILED) {
                         MaterialTheme.colorScheme.error
@@ -1466,25 +1483,25 @@ private fun DownloadCard(
                     if (record.status == DownloadStatus.COMPLETED) {
                         IconAction(
                             painter = painterResource(R.drawable.ic_play),
-                            description = "Play",
+                            description = tr("Play"),
                             onClick = onPlay
                         )
                         IconAction(
                             painter = painterResource(R.drawable.ic_folder),
-                            description = "Open folder",
+                            description = tr("Open folder"),
                             onClick = onOpenFolder
                         )
                     }
                     if (record.status == DownloadStatus.FAILED || record.status == DownloadStatus.CANCELED) {
                         IconAction(
                             painter = painterResource(R.drawable.ic_retry),
-                            description = "Retry",
+                            description = tr("Retry"),
                             onClick = onRetry
                         )
                     }
                     IconAction(
                         painter = painterResource(R.drawable.ic_cancel),
-                        description = "Remove from list",
+                        description = tr("Remove from list"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         onClick = onRemove
                     )
@@ -1564,9 +1581,9 @@ private fun DownloadedCard(
                             append(" • ")
                             append(
                                 when (item.mediaType) {
-                                    MediaType.VIDEO -> "Video"
-                                    MediaType.AUDIO -> "Audio"
-                                    MediaType.IMAGE -> "Photos"
+                                    MediaType.VIDEO -> tr("Video")
+                                    MediaType.AUDIO -> tr("Audio")
+                                    MediaType.IMAGE -> tr("Photos")
                                 }
                             )
                             append(" • ")
@@ -1574,9 +1591,10 @@ private fun DownloadedCard(
                             if (item.mediaType == MediaType.IMAGE && item.imageCount > 0) {
                                 append(" • ")
                                 append(item.imageCount)
-                                append(" photos")
+                                append(tr(" photos"))
                             }
-                            if (item.captionsFile != null) append(" • Captions")
+                            if (item.captionsFile != null) append(" • ")
+                            if (item.captionsFile != null) append(tr("Captions"))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
@@ -1585,7 +1603,7 @@ private fun DownloadedCard(
                     )
                     IconAction(
                         painter = painterResource(R.drawable.ic_folder),
-                        description = "Open folder",
+                        description = tr("Open folder"),
                         tint = if (selected) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
@@ -1596,7 +1614,7 @@ private fun DownloadedCard(
                     )
                     IconAction(
                         painter = painterResource(R.drawable.ic_delete),
-                        description = "Delete video",
+                        description = tr("Delete video"),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onDelete,
                         size = 32.dp
@@ -1675,9 +1693,9 @@ private fun DownloadedGridCard(
                         append(" • ")
                         append(
                             when (item.mediaType) {
-                                MediaType.VIDEO -> "Video"
-                                MediaType.AUDIO -> "Audio"
-                                MediaType.IMAGE -> "Photos"
+                                MediaType.VIDEO -> tr("Video")
+                                MediaType.AUDIO -> tr("Audio")
+                                MediaType.IMAGE -> tr("Photos")
                             }
                         )
                         append(" • ")
@@ -1693,7 +1711,7 @@ private fun DownloadedGridCard(
                 ) {
                     IconAction(
                         painter = painterResource(R.drawable.ic_folder),
-                        description = "Open folder",
+                        description = tr("Open folder"),
                         tint = if (selected) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
@@ -1704,7 +1722,7 @@ private fun DownloadedGridCard(
                     )
                     IconAction(
                         painter = painterResource(R.drawable.ic_delete),
-                        description = "Delete video",
+                        description = tr("Delete video"),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onDelete,
                         size = 32.dp
@@ -1949,19 +1967,20 @@ private suspend fun deleteDownloadedMedia(
     deleted
 }
 
+@Composable
 private fun statusText(record: DownloadRecord): String {
-    val preparing = if (record.mediaType == MediaType.IMAGE) "Preparing photos…" else "Preparing video…"
+    val preparing = if (record.mediaType == MediaType.IMAGE) tr("Preparing photos…") else tr("Preparing video…")
     return when (record.status) {
-        DownloadStatus.QUEUED -> "Queued"
+        DownloadStatus.QUEUED -> tr("Queued")
         DownloadStatus.PROBING -> preparing
         DownloadStatus.DOWNLOADING -> when {
-            record.progress <= 0 -> "Connecting…"
-            record.progress >= 95 -> "Finishing…"
-            else -> "Downloading… ${record.progress}%"
+            record.progress <= 0 -> tr("Connecting…")
+            record.progress >= 95 -> tr("Finishing…")
+            else -> trf("Downloading… %d%%", record.progress)
         }
-        DownloadStatus.COMPLETED -> "Completed"
-        DownloadStatus.FAILED -> "Failed"
-        DownloadStatus.CANCELED -> "Canceled"
+        DownloadStatus.COMPLETED -> tr("Completed")
+        DownloadStatus.FAILED -> tr("Failed")
+        DownloadStatus.CANCELED -> tr("Canceled")
     }
 }
 
@@ -2136,7 +2155,7 @@ private fun BottomPill(
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Text(
-                                    destination.label,
+                                    tr(destination.label),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = itemColor
                                 )
@@ -2253,7 +2272,7 @@ private fun CompressionBanner(state: CompressionUiState) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Compressing videos to HEVC",
+                    tr("Compressing videos to HEVC"),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -2272,19 +2291,21 @@ private fun CompressionBanner(state: CompressionUiState) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    buildString {
-                        append(state.currentTitle ?: "Preparing…")
+                    buildList {
+                        add(state.currentTitle ?: tr("Preparing…"))
                         if (state.total > 0) {
-                            append(" • ")
-                            append((state.processed + 1).coerceAtMost(state.total))
-                            append(" of ")
-                            append(state.total)
+                            add(
+                                trf(
+                                    "%d of %d",
+                                    (state.processed + 1).coerceAtMost(state.total),
+                                    state.total
+                                )
+                            )
                         }
                         if (state.savedBytes > 0) {
-                            append(" • saved ")
-                            append(Formatters.bytes(state.savedBytes))
+                            add(trf("saved %s", Formatters.bytes(state.savedBytes)))
                         }
-                    },
+                    }.joinToString(" • "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2295,7 +2316,7 @@ private fun CompressionBanner(state: CompressionUiState) {
                     onClick = { MediaCompression.cancel(context) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         }
@@ -2323,7 +2344,7 @@ private fun DecompressionBanner(state: DecompressionUiState) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Making videos compatible",
+                    tr("Making videos compatible"),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -2342,15 +2363,18 @@ private fun DecompressionBanner(state: DecompressionUiState) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    buildString {
-                        append(state.currentTitle ?: "Preparing…")
+                    buildList {
+                        add(state.currentTitle ?: tr("Preparing…"))
                         if (state.total > 0) {
-                            append(" • ")
-                            append((state.processed + 1).coerceAtMost(state.total))
-                            append(" of ")
-                            append(state.total)
+                            add(
+                                trf(
+                                    "%d of %d",
+                                    (state.processed + 1).coerceAtMost(state.total),
+                                    state.total
+                                )
+                            )
                         }
-                    },
+                    }.joinToString(" • "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2361,7 +2385,7 @@ private fun DecompressionBanner(state: DecompressionUiState) {
                     onClick = { DecompressionQueue.cancel(context) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
-                    Text("Cancel")
+                    Text(tr("Cancel"))
                 }
             }
         }
@@ -2382,6 +2406,7 @@ private fun BlazeTopBar(
     onToggleSnaptube: () -> Unit,
     updateAvailableVersion: String?,
     onCheckForUpdates: () -> Unit,
+    onToggleLanguage: () -> Unit,
     uncompressedCount: Int,
     compressionActive: Boolean,
     onCompressAll: () -> Unit
@@ -2389,6 +2414,7 @@ private fun BlazeTopBar(
     val barInsets = WindowInsets.safeDrawing.only(
         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
     )
+    val isArabic = LocalBlazeArabic.current
     FadeInOnKey(
         key = selectionMode,
         modifier = Modifier.fillMaxWidth(),
@@ -2402,12 +2428,12 @@ private fun BlazeTopBar(
             ),
             navigationIcon = {
                 IconButton(onClick = onClearSelection) {
-                    Icon(painterResource(R.drawable.ic_cancel), contentDescription = "Cancel selection")
+                    Icon(painterResource(R.drawable.ic_cancel), contentDescription = tr("Cancel selection"))
                 }
             },
             title = {
                 Text(
-                    "$selectedCount selected",
+                    trf("%d selected", selectedCount),
                     style = MaterialTheme.typography.titleLarge
                 )
             }
@@ -2454,11 +2480,11 @@ private fun BlazeTopBar(
                     },
                     actions = {
                         IconButton(onClick = onAddLink) {
-                            Icon(painterResource(R.drawable.ic_add), contentDescription = "Add link")
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = tr("Add link"))
                         }
                         Box {
                             IconButton(onClick = { onMenuOpenChange(true) }) {
-                                Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More")
+                                Icon(painterResource(R.drawable.ic_more_vert), contentDescription = tr("More"))
                             }
                             DropdownMenu(
                                 expanded = menuOpen,
@@ -2468,15 +2494,41 @@ private fun BlazeTopBar(
                                 tonalElevation = 4.dp,
                                 shadowElevation = 10.dp
                             ) {
+                                Box(
+                                    modifier = Modifier.padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 10.dp,
+                                        bottom = 4.dp
+                                    )
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Blaze",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = trf("Version %s", BuildConfig.VERSION_NAME),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
                                 if (uncompressedCount > 0) {
                                     DropdownMenuItem(
                                         enabled = !compressionActive,
                                         text = {
                                             Text(
                                                 if (compressionActive) {
-                                                    "Compressing videos…"
+                                                    tr("Compressing videos…")
                                                 } else {
-                                                    "Compress all videos to HEVC ($uncompressedCount)"
+                                                    trf("Compress all videos to HEVC (%d)", uncompressedCount)
                                                 }
                                             )
                                         },
@@ -2497,7 +2549,7 @@ private fun BlazeTopBar(
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Show SnapTube library") },
+                                    text = { Text(tr("Show SnapTube library")) },
                                     leadingIcon = {
                                         Icon(
                                             painterResource(R.drawable.ic_check),
@@ -2515,7 +2567,7 @@ private fun BlazeTopBar(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Open Blaze folder") },
+                                    text = { Text(tr("Open Blaze folder")) },
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_folder),
@@ -2530,10 +2582,28 @@ private fun BlazeTopBar(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
+                                            if (isArabic) "English" else "العربية"
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_language),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    onClick = {
+                                        onMenuOpenChange(false)
+                                        onToggleLanguage()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
                                             if (updateAvailableVersion != null) {
-                                                "Update available (v$updateAvailableVersion)"
+                                                trf("Update available (v%s)", updateAvailableVersion)
                                             } else {
-                                                "Check for updates"
+                                                tr("Check for updates")
                                             }
                                         )
                                     },
@@ -2566,7 +2636,7 @@ private fun BlazeTopBar(
                     ),
                     title = {
                         Text(
-                            tab.label,
+                            tr(tab.label),
                             style = MaterialTheme.typography.titleLarge
                         )
                     }

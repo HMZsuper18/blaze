@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.hamzah.blaze.R
+import com.hamzah.blaze.i18n.tr
+import com.hamzah.blaze.i18n.trf
 import com.hamzah.blaze.update.UpdateManager
 import com.hamzah.blaze.update.UpdateStatus
 import kotlin.math.roundToInt
@@ -63,7 +65,7 @@ fun UpdateDialog(
         is UpdateStatus.Failed -> status.info
         else -> null
     }
-    val notes = info?.notes?.takeIf { it.isNotBlank() } ?: "Improvements and bug fixes."
+    val notes = info?.notes?.takeIf { it.isNotBlank() } ?: tr("Improvements and bug fixes.")
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val dialogFade by animateFloatAsState(
@@ -115,7 +117,7 @@ fun UpdateDialog(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = if (status is UpdateStatus.Ready) "Ready to install" else "What's new",
+                                text = if (status is UpdateStatus.Ready) tr("Ready to install") else tr("What's new"),
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -131,7 +133,7 @@ fun UpdateDialog(
                         IconButton(onClick = onDismiss) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_cancel),
-                                contentDescription = "Close update screen",
+                                contentDescription = tr("Close update screen"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -154,7 +156,7 @@ fun UpdateDialog(
                             if (status is UpdateStatus.Ready) {
                                 Spacer(Modifier.height(14.dp))
                                 Text(
-                                    text = "The update has been downloaded and verified. Tap Install update to finish.",
+                                    text = tr("The update has been downloaded and verified. Tap Install update to finish."),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold
@@ -163,7 +165,7 @@ fun UpdateDialog(
                             if (status is UpdateStatus.Failed) {
                                 Spacer(Modifier.height(14.dp))
                                 Text(
-                                    text = status.message,
+                                    text = tr(status.message),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.error,
                                     fontWeight = FontWeight.SemiBold
@@ -172,8 +174,10 @@ fun UpdateDialog(
                             if (info != null && status !is UpdateStatus.Downloading) {
                                 Spacer(Modifier.height(12.dp))
                                 Text(
-                                    text = "Download size: " +
-                                        Formatter.formatShortFileSize(context, info.sizeBytes.coerceAtLeast(0L)),
+                                    text = trf(
+                                        "Download size: %s",
+                                        Formatter.formatShortFileSize(context, info.sizeBytes.coerceAtLeast(0L))
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -223,11 +227,11 @@ fun UpdateDialog(
                             } else {
                                 null
                             }
-                            if (percent != null) "Downloading… $percent%" else "Downloading…"
+                            if (percent != null) trf("Downloading… %d%%", percent) else tr("Downloading…")
                         }
-                        is UpdateStatus.Ready -> "Install update"
-                        is UpdateStatus.Failed -> "Try again"
-                        else -> "Update now"
+                        is UpdateStatus.Ready -> tr("Install update")
+                        is UpdateStatus.Failed -> tr("Try again")
+                        else -> tr("Update now")
                     }
                     val enabled = status is UpdateStatus.Available ||
                         status is UpdateStatus.Ready ||

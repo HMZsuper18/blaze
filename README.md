@@ -11,6 +11,8 @@ and Media3 for playback.
 - Download Instagram photos, including every image in carousel posts.
 - Read SnapTube downloads directly from `/storage/emulated/0/snaptube/download`
   without creating duplicate copies.
+- Full Arabic interface with RTL layout, plus an English toggle in the
+  top-right menu. The menu also shows the installed app version.
 - Toggle the SnapTube library from the top-right menu.
 - Background download queue with progress notifications, cancel, and retry.
 - Up to five downloads in parallel, with a fast 720p + captions default.

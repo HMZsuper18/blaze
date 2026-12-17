@@ -70,6 +70,9 @@ import com.hamzah.blaze.download.Notifications
 import com.hamzah.blaze.engine.MediaProbe
 import com.hamzah.blaze.engine.SubtitleSelector
 import com.hamzah.blaze.engine.YtDlpEngine
+import com.hamzah.blaze.i18n.t
+import com.hamzah.blaze.i18n.tr
+import com.hamzah.blaze.i18n.trf
 import com.hamzah.blaze.ui.PermissionSetupContent
 import com.hamzah.blaze.util.Formatters
 import com.hamzah.blaze.util.Platform
@@ -88,14 +91,17 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.hamzah.blaze.i18n.BlazeLanguage.init(this)
         link = UrlExtractor.extract(readShareText(intent))
         setContent {
-            com.hamzah.blaze.ui.theme.BlazeTheme {
-                ShareSheet(
-                    link = link,
-                    onClose = { finish() },
-                    onStarted = { finish() }
-                )
+            com.hamzah.blaze.i18n.BlazeLocale {
+                com.hamzah.blaze.ui.theme.BlazeTheme {
+                    ShareSheet(
+                        link = link,
+                        onClose = { finish() },
+                        onStarted = { finish() }
+                    )
+                }
             }
         }
     }
@@ -158,7 +164,7 @@ private fun ShareSheet(
     LaunchedEffect(link, criticalReady, attempt) {
         val shared = link
         if (shared == null) {
-            state = ShareUiState.Error("No supported YouTube, TikTok or Instagram link was shared.")
+            state = ShareUiState.Error(t(context, "No supported YouTube, TikTok or Instagram link was shared."))
             return@LaunchedEffect
         }
         if (!criticalReady) {
@@ -234,7 +240,7 @@ private fun ShareSheet(
         )
         Notifications.queued(context, recordId, probe.title)
         DownloadScheduler.enqueue(context)
-        Toast.makeText(context, "Added to Blaze downloads", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, t(context, "Added to Blaze downloads"), Toast.LENGTH_SHORT).show()
         onStarted()
     }
 
@@ -257,9 +263,9 @@ private fun ShareSheet(
                 warning = null
             )
         )
-        Notifications.queued(context, recordId, "Preparing download…")
+        Notifications.queued(context, recordId, t(context, "Preparing download…"))
         DownloadScheduler.enqueue(context)
-        Toast.makeText(context, "Added to Blaze downloads", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, t(context, "Added to Blaze downloads"), Toast.LENGTH_SHORT).show()
         onStarted()
     }
 
@@ -311,7 +317,7 @@ private fun ShareSheet(
                         )
                     }
                     IconButton(onClick = onClose) {
-                        Icon(painterResource(R.drawable.ic_cancel), contentDescription = "Close")
+                        Icon(painterResource(R.drawable.ic_cancel), contentDescription = tr("Close"))
                     }
                 }
 
@@ -364,7 +370,7 @@ private fun ShareSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = onClose, enabled = !submitting) {
-                            Text("Cancel")
+                            Text(tr("Cancel"))
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
@@ -375,10 +381,10 @@ private fun ShareSheet(
                                 when {
                                     ready.probe.isImagePost -> {
                                         val count = ready.probe.imageCount
-                                        if (count == 1) "Download photo" else "Download $count photos"
+                                        if (count == 1) tr("Download photo") else trf("Download %d photos", count)
                                     }
-                                    mediaType == MediaType.VIDEO -> "Download video"
-                                    else -> "Download audio"
+                                    mediaType == MediaType.VIDEO -> tr("Download video")
+                                    else -> tr("Download audio")
                                 }
                             )
                         }
@@ -393,14 +399,14 @@ private fun ShareSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = onClose, enabled = !submitting) {
-                            Text("Cancel")
+                            Text(tr("Cancel"))
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = { startQuickDownload() },
                             enabled = !submitting
                         ) {
-                            Text("Download 720p")
+                            Text(tr("Download 720p"))
                         }
                     }
                 }
@@ -432,10 +438,10 @@ private fun LoadingState(tick: Int) {
             )
         }
         Spacer(Modifier.height(14.dp))
-        Text("Reading video… ${seconds}s", style = MaterialTheme.typography.titleMedium)
+        Text(trf("Reading video… %ds", seconds), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
-            if (seconds < 10) "Preparing the bundled downloader." else "Still working on the video information.",
+            if (seconds < 10) tr("Preparing the bundled downloader.") else tr("Still working on the video information."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -453,7 +459,7 @@ private fun ErrorState(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.error)
             Spacer(Modifier.width(8.dp))
-            Text("Could not read this link", style = MaterialTheme.typography.titleMedium)
+            Text(tr("Could not read this link"), style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -467,11 +473,11 @@ private fun ErrorState(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canRetry) {
                 Button(onClick = onRetry) {
-                    Text("Retry")
+                    Text(tr("Retry"))
                 }
             }
             TextButton(onClick = onClose) {
-                Text("Close")
+                Text(tr("Close"))
             }
         }
     }
@@ -529,9 +535,9 @@ private fun ReadyState(
         Spacer(Modifier.height(16.dp))
         Text(
             if (probe.imageCount == 1) {
-                "1 photo will be saved to Blaze."
+                tr("1 photo will be saved to Blaze.")
             } else {
-                "${probe.imageCount} photos will be saved to Blaze."
+                trf("%d photos will be saved to Blaze.", probe.imageCount)
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -540,26 +546,26 @@ private fun ReadyState(
     }
 
     Spacer(Modifier.height(16.dp))
-    Text("Download", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(tr("Download"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = mediaType == MediaType.VIDEO,
             onClick = { onMediaType(MediaType.VIDEO) },
-            label = { Text("Video") },
+            label = { Text(tr("Video")) },
             colors = chipColors()
         )
         FilterChip(
             selected = mediaType == MediaType.AUDIO,
             onClick = { onMediaType(MediaType.AUDIO) },
-            label = { Text("Audio") },
+            label = { Text(tr("Audio")) },
             colors = chipColors()
         )
     }
 
     if (mediaType == MediaType.VIDEO && heights.isNotEmpty()) {
         Spacer(Modifier.height(16.dp))
-        Text("Quality", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Quality"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -578,7 +584,7 @@ private fun ReadyState(
 
     if (mediaType == MediaType.AUDIO) {
         Spacer(Modifier.height(14.dp))
-        Text("Best available audio • M4A", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Best available audio • M4A"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
     if (isYouTube) {
@@ -587,14 +593,14 @@ private fun ReadyState(
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Captions", style = MaterialTheme.typography.titleSmall)
+                Text(tr("Captions"), style = MaterialTheme.typography.titleSmall)
                 Text(
                     if (!probe.hasCaptions) {
-                        "Not available for this video"
+                        tr("Not available for this video")
                     } else if (mediaType == MediaType.AUDIO) {
-                        "Arabic and English only • used as lyrics"
+                        tr("Arabic and English only • used as lyrics")
                     } else {
-                        "Arabic and English only"
+                        tr("Arabic and English only")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -613,7 +619,7 @@ private fun ReadyState(
                     FilterChip(
                         selected = captionLang == language,
                         onClick = { onCaptionLang(language) },
-                        label = { Text(if (language == "ar") "Arabic" else "English") },
+                        label = { Text(if (language == "ar") tr("Arabic") else tr("English")) },
                         colors = chipColors()
                     )
                 }
@@ -622,7 +628,7 @@ private fun ReadyState(
         if (!probe.hasCaptions) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "No Arabic or English captions are available. The download will continue without captions.",
+                tr("No Arabic or English captions are available. The download will continue without captions."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary
             )
