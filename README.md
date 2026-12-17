@@ -34,7 +34,7 @@ and Media3 for playback.
   preserved, and the result is muxed with compact Opus audio in MP4, cutting
   files by at least half for typical downloads and finishing faster; audio uses
   Opus so some compressed clips may only play in Blaze. Selecting compressed
-  videos enables the labelled Decompress action, which stream-copies the HEVC
+  videos enables the Decompress icon action, which stream-copies the HEVC
   picture with the broadly compatible hvc1 tag and converts the audio to AAC
   so the file plays in other galleries and players. Several selected videos
   decompress in parallel, and the queue uses the faster AAC profile without
@@ -50,7 +50,7 @@ and Media3 for playback.
   library thumbnail once more than 30 seconds have been watched.
 - Rounded watched-progress pills on library cards and unclipped fade or
   width-only motion for screens, tabs, cards and the selection pill, which
-  expands symmetrically from both sides and labels each action with an icon.
+  expands symmetrically from both sides and uses clear icon-only actions.
 - Player gestures match YouTube: double-tap either side to skip 10 seconds with
   a ripple and accumulating count, or press and hold to play at 2x with a badge
   until release.

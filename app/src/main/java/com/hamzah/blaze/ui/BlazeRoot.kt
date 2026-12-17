@@ -2166,26 +2166,17 @@ private fun BottomPill(
                             onClick = onClearSelection,
                             tint = MaterialTheme.colorScheme.onSurface
                         )
-                        Column(
-                            modifier = Modifier.padding(start = 4.dp, end = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                "$selectionCount",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 16.sp,
-                                maxLines = 1
-                            )
-                            Text(
-                                "selected",
-                                fontSize = 10.sp,
-                                lineHeight = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
+                        Text(
+                            text = "$selectionCount",
+                            modifier = Modifier
+                                .widthIn(min = 28.dp)
+                                .padding(horizontal = 2.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
                         Spacer(Modifier.weight(1f))
                         PillAction(
                             icon = R.drawable.ic_uncompress,
@@ -2225,31 +2216,18 @@ private fun PillAction(
 ) {
     val base = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint
     val shown = if (enabled) base else base.copy(alpha = 0.38f)
-    Column(
+    Box(
         modifier = Modifier
-            .widthIn(min = 42.dp)
-            .height(48.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(icon),
             contentDescription = label,
             tint = shown,
-            modifier = Modifier.size(21.dp)
-        )
-        Spacer(Modifier.height(1.dp))
-        Text(
-            label,
-            fontSize = 10.sp,
-            lineHeight = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = shown,
-            maxLines = 1,
-            softWrap = false
+            modifier = Modifier.size(26.dp)
         )
     }
 }
