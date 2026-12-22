@@ -11,13 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,7 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,19 +69,18 @@ fun CollectionsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     tr("Organize your media"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(10.dp))
                 FilledTonalButton(onClick = { showAdd = true }) {
-                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
                     Text(tr("New"))
                 }
             }
@@ -96,53 +98,65 @@ fun CollectionsScreen(
                 ),
                 shape = MaterialTheme.shapes.large
             ) {
-                Row(
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(collectionName(collection.name, collection.kind.name), style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            buildString {
-                                append(
-                                    tr(
-                                        when (collection.kind) {
-                                            CollectionKind.SNAPTUBE -> "Default for Snaptube"
-                                            CollectionKind.VIDEOS -> "Default for videos"
-                                            CollectionKind.PHOTOS -> "Default for photos"
-                                            CollectionKind.MUSIC -> "Default for audio"
-                                            CollectionKind.CUSTOM -> "Custom collection"
-                                            CollectionKind.UNCOMPLETED -> "Continue watching"
-                                            CollectionKind.UNWATCHED -> "Not watched yet"
-                                        }
-                                    )
+                    Text(
+                        collectionName(collection.name, collection.kind.name),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        buildString {
+                            append(
+                                tr(
+                                    when (collection.kind) {
+                                        CollectionKind.SNAPTUBE -> "Default for Snaptube"
+                                        CollectionKind.VIDEOS -> "Default for videos"
+                                        CollectionKind.PHOTOS -> "Default for photos"
+                                        CollectionKind.MUSIC -> "Default for audio"
+                                        CollectionKind.CUSTOM -> "Custom collection"
+                                        CollectionKind.UNCOMPLETED -> "Continue watching"
+                                        CollectionKind.UNWATCHED -> "Not watched yet"
+                                    }
                                 )
-                                append(" • ")
-                                append(trItems(count))
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                            )
+                            append(" • ")
+                            append(trItems(count))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (collection.kind != CollectionKind.UNCOMPLETED &&
                         collection.kind != CollectionKind.UNWATCHED
                     ) {
-                        IconButton(onClick = { renameTarget = collection }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_edit),
-                                contentDescription = tr("Rename"),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(onClick = { deleteTarget = collection }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_delete),
-                                contentDescription = tr("Delete"),
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { renameTarget = collection }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit),
+                                    contentDescription = tr("Rename"),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(onClick = { deleteTarget = collection }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_delete),
+                                    contentDescription = tr("Delete"),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -154,7 +168,9 @@ fun CollectionsScreen(
                 tr("Long-press a media card to select it, then move selected items to a collection."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
             )
         }
     }
@@ -201,7 +217,7 @@ fun CollectionsScreen(
     val delete = deleteTarget
     if (delete != null) {
         val deleteName = collectionName(delete.name, delete.kind.name)
-        AlertDialog(
+        BlazeAlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text(trf("Delete “%s”?", deleteName)) },
             text = {
@@ -232,6 +248,7 @@ fun CollectionsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NameDialog(
     title: String,
@@ -241,31 +258,40 @@ private fun NameDialog(
     onConfirm: (String) -> Boolean
 ) {
     val context = LocalContext.current
-    var name by remember { mutableStateOf(initial) }
+    val name = rememberTextFieldState(initial)
     var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(name.text) {
+        if (error != null) error = null
+    }
 
-    AlertDialog(
+    BlazeAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
 
         text = {
-            Column {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        error = null
-                    },
-                    singleLine = true,
+                    state = name,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     shape = MaterialTheme.shapes.large,
-                    label = { Text(tr("Name")) }
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    labelPosition = TextFieldLabelPosition.Cutout(
+                        minimizedAlignment = Alignment.CenterHorizontally,
+                        expandedAlignment = Alignment.CenterHorizontally
+                    ),
+                    label = { Text(tr("Name")) },
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (error != null) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         error!!,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -273,7 +299,7 @@ private fun NameDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (!onConfirm(name)) {
+                    if (!onConfirm(name.text.toString())) {
                         error = t(context, "That name is already used.")
                     }
                 }

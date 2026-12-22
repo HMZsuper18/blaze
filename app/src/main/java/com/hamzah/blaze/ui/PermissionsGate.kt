@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,13 +74,15 @@ fun PermissionsGate(onReady: () -> Unit) {
             Text(
                 tr("Set up Blaze"),
                 style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 tr("Blaze needs two permissions before it can download anything."),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(22.dp))
             PermissionSetupContent(compact = false, onReady = onReady)
@@ -161,7 +164,9 @@ fun PermissionSetupContent(compact: Boolean, onReady: () -> Unit = {}) {
                 tr("The app stays locked until both permissions are granted."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
             )
         }
         if (compact) {
@@ -202,8 +207,13 @@ private fun PermissionRow(
         ),
         shape = MaterialTheme.shapes.large
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 Icon(
                     painter = painterResource(if (granted) R.drawable.ic_check else R.drawable.ic_warning),
                     contentDescription = null,
@@ -212,30 +222,43 @@ private fun PermissionRow(
                     } else {
                         MaterialTheme.colorScheme.onSecondaryContainer
                     },
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier
+                        .size(18.dp)
+                        .align(Alignment.CenterStart)
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.weight(1f))
                 Text(
-                    if (granted) tr("Granted") else tr("Required"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (granted) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    }
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp)
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (granted) tr("Granted") else tr("Required"),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (granted) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(5.dp))
             Text(
                 description,
                 style = MaterialTheme.typography.bodySmall,
-                color = supportingColor
+                color = supportingColor,
+                modifier = Modifier.fillMaxWidth()
             )
             if (!granted) {
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Button(onClick = onAction) {
                         Text(action)
                     }

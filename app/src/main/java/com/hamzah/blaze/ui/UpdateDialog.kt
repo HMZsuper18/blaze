@@ -4,7 +4,6 @@ import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -109,28 +108,35 @@ fun UpdateDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 24.dp, end = 12.dp, top = 14.dp, bottom = 16.dp)
+                        .padding(horizontal = 24.dp, vertical = 14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Text(
                                 text = if (status is UpdateStatus.Ready) tr("Ready to install") else tr("What's new"),
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.fillMaxWidth()
                             )
                             if (info != null) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = "Blaze ${info.versionName}",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
-                        IconButton(onClick = onDismiss) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_cancel),
                                 contentDescription = tr("Close update screen"),
@@ -144,14 +150,17 @@ fun UpdateDialog(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(end = 12.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Text(
                                 text = notes,
                                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
                             )
                             if (status is UpdateStatus.Ready) {
                                 Spacer(Modifier.height(14.dp))
@@ -159,7 +168,8 @@ fun UpdateDialog(
                                     text = tr("The update has been downloaded and verified. Tap Install update to finish."),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             if (status is UpdateStatus.Failed) {
@@ -168,7 +178,8 @@ fun UpdateDialog(
                                     text = tr(status.message),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             if (info != null && status !is UpdateStatus.Downloading) {
@@ -179,7 +190,8 @@ fun UpdateDialog(
                                         Formatter.formatShortFileSize(context, info.sizeBytes.coerceAtLeast(0L))
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -195,9 +207,7 @@ fun UpdateDialog(
                         Spacer(Modifier.height(12.dp))
                         BlazeLinearProgress(
                             progress = fraction,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = 12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             trackColor = MaterialTheme.colorScheme.surfaceVariant,
                             height = 8.dp
                         )
@@ -213,7 +223,8 @@ fun UpdateDialog(
                                 }
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -249,7 +260,6 @@ fun UpdateDialog(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(end = 12.dp)
                             .height(58.dp)
                     ) {
                         Text(

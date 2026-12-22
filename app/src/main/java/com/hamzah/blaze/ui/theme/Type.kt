@@ -6,6 +6,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import com.hamzah.blaze.R
 
 val BlazeFontFamily = FontFamily(
@@ -16,9 +18,20 @@ val BlazeFontFamily = FontFamily(
     Font(R.font.tajawal_extrabold, FontWeight.ExtraBold)
 )
 
+/**
+ * Blaze centres every text style, in Arabic and English alike. Keeping this in
+ * the typography (rather than on individual screens) means Material buttons,
+ * chips, tabs, menus, fields and dialogs all inherit the same alignment and
+ * line-box centring, including when the layout direction flips for RTL.
+ */
 private fun TextStyle.tajawal() = copy(
     fontFamily = BlazeFontFamily,
-    platformStyle = PlatformTextStyle(includeFontPadding = true)
+    textAlign = TextAlign.Center,
+    platformStyle = PlatformTextStyle(includeFontPadding = true),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.None
+    )
 )
 
 private val Default = Typography()

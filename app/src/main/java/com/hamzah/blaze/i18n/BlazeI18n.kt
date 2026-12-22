@@ -163,6 +163,8 @@ object BlazeStrings {
         "Unwatched" to "غير مشاهد",
         "Cancel" to "إلغاء",
         "Delete" to "حذف",
+        "Move" to "نقل",
+        "Decompress" to "فك الضغط",
         "Done" to "تم",
         "Close" to "إغلاق",
         "Save" to "حفظ",

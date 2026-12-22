@@ -10,6 +10,8 @@ class BlazeI18nTest {
         assertEquals("المجموعات", BlazeStrings.arabic("Collections"))
         assertEquals("إلغاء", BlazeStrings.arabic("Cancel"))
         assertEquals("حذف", BlazeStrings.arabic("Delete"))
+        assertEquals("نقل", BlazeStrings.arabic("Move"))
+        assertEquals("فك الضغط", BlazeStrings.arabic("Decompress"))
         assertEquals("الإصدار %s", BlazeStrings.arabic("Version %s"))
         assertEquals("التحقق من التحديثات", BlazeStrings.arabic("Check for updates"))
         assertEquals("لا توجد كلمات متاحة", BlazeStrings.arabic("No lyrics available"))

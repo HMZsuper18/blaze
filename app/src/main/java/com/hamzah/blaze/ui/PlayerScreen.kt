@@ -206,6 +206,7 @@ fun PlayerScreen(
     var volume by remember { mutableFloatStateOf(systemPercent().toFloat()) }
     var dragPosition by remember { mutableStateOf<Long?>(null) }
     var playerSize by remember { mutableStateOf(IntSize.Zero) }
+    var captionContainerSize by remember { mutableStateOf(IntSize.Zero) }
     var seekFeedback by remember { mutableStateOf<SeekFeedback?>(null) }
     var seekRunForward by remember { mutableStateOf<Boolean?>(null) }
     var seekRunTarget by remember { mutableLongStateOf(-1L) }
@@ -743,20 +744,33 @@ fun PlayerScreen(
         }
 
         if (captionsOn && currentCue != null) {
-            InteractiveCaption(
-                text = currentCue.text,
-                fontSize = captionSize,
-                x = captionX,
-                y = captionY,
-                containerSize = playerSize,
-                onTransform = { newSize, newX, newY ->
-                    captionSize = newSize
-                    captionX = newX
-                    captionY = newY
-                },
-                onTap = { showControls = !showControls },
-                modifier = Modifier.zIndex(2f)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(2f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .onSizeChanged { captionContainerSize = it }
+            ) {
+                InteractiveCaption(
+                    text = currentCue.text,
+                    fontSize = captionSize,
+                    x = captionX,
+                    y = captionY,
+                    containerSize = if (
+                        captionContainerSize.width > 0 && captionContainerSize.height > 0
+                    ) {
+                        captionContainerSize
+                    } else {
+                        playerSize
+                    },
+                    onTransform = { newSize, newX, newY ->
+                        captionSize = newSize
+                        captionX = newX
+                        captionY = newY
+                    },
+                    onTap = { showControls = !showControls }
+                )
+            }
         }
 
         val activeSeek = seekFeedback
@@ -813,7 +827,12 @@ fun PlayerScreen(
                             tint = Color.White
                         )
                     }
-                    if (mediaType == MediaType.VIDEO) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
                             title,
                             color = Color.White,
@@ -821,17 +840,18 @@ fun PlayerScreen(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Text(
-                            tr("Video"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(end = 12.dp)
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
+                        if (mediaType == MediaType.VIDEO) {
+                            Text(
+                                tr("Video"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(48.dp))
                 }
 
                 if (controller != null) {
@@ -901,21 +921,19 @@ fun PlayerScreen(
                         enabled = controller != null && duration > 0
                     )
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            Formatters.duration(sliderValue / 1000L),
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            Formatters.duration(duration / 1000L),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
-                        )
-                        Spacer(Modifier.weight(1f))
+                    Text(
+                        "${Formatters.duration(sliderValue / 1000L)} / ${Formatters.duration(duration / 1000L)}",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         if (captionsFile != null) {
                             TextButton(
                                 onClick = {
@@ -946,16 +964,13 @@ fun PlayerScreen(
                                 volumeOpen = !volumeOpen
                             }
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_volume),
-                                contentDescription = tr("Volume"),
-                                tint = if (volumeOpen) MaterialTheme.colorScheme.primary else Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
                             Text(
                                 "${volume.toInt()}%",
-                                color = if (volume > 100f) MaterialTheme.colorScheme.primary else Color.White,
+                                color = if (volumeOpen || volume > 100f) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    Color.White
+                                },
                                 fontSize = 12.sp
                             )
                         }
@@ -1072,6 +1087,7 @@ private fun SeekRippleOverlay(
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
                     style = TextStyle(
                         shadow = Shadow(
                             color = Color.Black.copy(alpha = 0.72f),
@@ -1098,7 +1114,11 @@ private fun SpeedBoostOverlay(
     ) {
         Box(
             modifier = Modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    )
+                )
                 .padding(top = 14.dp)
         ) {
             Row(
@@ -1362,28 +1382,37 @@ private fun VolumePanel(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(Color.Black.copy(alpha = 0.72f))
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Text(
                 tr("Volume"),
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 44.dp)
             )
-            Text(
-                "${volume.toInt()}%",
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onClose) {
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
                 Text(tr("Done"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "${volume.toInt()}%",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             TextButton(onClick = { onVolume(volume - 1f) }) {
                 Text("-1", color = MaterialTheme.colorScheme.primary)
             }
@@ -1402,7 +1431,8 @@ private fun VolumePanel(
         Text(
             tr("0–100% follows the system volume. 100–500% uses the app loudness boost and may distort."),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp
+            fontSize = 11.sp,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
