@@ -8,6 +8,7 @@ import com.hamzah.blaze.download.DownloadScheduler
 import com.hamzah.blaze.download.Notifications
 import com.hamzah.blaze.engine.YtDlpEngine
 import com.hamzah.blaze.i18n.BlazeLanguage
+import com.hamzah.blaze.transfer.TransferManager
 import com.hamzah.blaze.util.ThumbnailStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ class BlazeApp : Application() {
         Downloads.init(this)
         ThumbnailStore.init(this)
         Notifications.createChannels(this)
+        TransferManager.warmUp(this)
         if (Downloads.activeCount() > 0) {
             DownloadScheduler.enqueue(this)
         }

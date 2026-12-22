@@ -35,10 +35,13 @@ object ThumbnailStore {
 
     fun find(folder: File): File? {
         if (!::directory.isInitialized) return null
-        val watched = watchedFiles(folder).filter { it.isFile && it.length() > 0 }
-        if (watched.isNotEmpty() && sourceOf(folder)?.startsWith("watched") == true) {
-            removeLegacyThumbnails(folder)
-            return watched.maxByOrNull { it.lastModified() }
+        val source = sourceOf(folder)
+        if (source?.startsWith("watched") == true) {
+            val watched = watchedFiles(folder).filter { it.isFile && it.length() > 0 }
+            if (watched.isNotEmpty()) {
+                removeLegacyThumbnails(folder)
+                return watched.maxByOrNull { it.lastModified() }
+            }
         }
         val existing = targetFiles(folder).firstOrNull { it.isFile && it.length() > 0 }
         if (existing != null) {

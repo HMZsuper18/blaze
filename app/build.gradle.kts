@@ -23,8 +23,8 @@ android {
         applicationId = "com.hamzah.blaze"
         minSdk = 24
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.5.4"
+        versionCode = 22
+        versionName = "1.5.5"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -139,6 +139,15 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
+    // QR scanning: ZXing core decoder (same family used by Binary Eye) with
+    // CameraX preview/analysis. No third-party scanner UI is bundled.
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }

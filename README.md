@@ -64,6 +64,14 @@ and Media3 for playback.
 - Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork
   surface, Slider, IconToggleButtons, FilledIconButton transport controls and
   a ModalBottomSheet volume panel in the yellow Blaze theme.
+- Nearby media transfer from the three-dot menu: send or receive photos,
+  videos and music directly between devices on the same local Wi-Fi, with no
+  internet or server. Multi-select works across collections and opens a
+  grouped review sheet before sending.
+- The QR scanner uses CameraX with a glowing yellow scan bar and a square
+  target that can be dragged and resized. Receive screens show a scannable
+  yellow Blaze QR with the flame logo, and received files are saved to the
+  Transferred files collection with duplicates kept under new names.
 - In-app update checker for GitHub Releases: a What's new screen appears up to
   three times per release (then from the three-dot menu), downloads the APK
   through Android's download manager without extra storage or notification
@@ -71,8 +79,8 @@ and Media3 for playback.
   opens Android's system installer without requiring Google Play.
 - Display cutout and edge-to-edge safe insets on the main screens, video
   player and music player.
-- Collections for Videos, Photos, Music, SnapTube, unfinished playback, and
-  user-created groups.
+- Collections for Videos, Photos, Music, SnapTube, Transferred files,
+  unfinished playback, and user-created groups.
 - Multi-select media with an X clear action and bulk delete.
 - Rotation keeps the current screen state instead of reloading the library.
 - Thumbnails show the full image without cropping, with a fixed card height;

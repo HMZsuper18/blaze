@@ -3,6 +3,8 @@ package com.hamzah.blaze.data
 import androidx.compose.runtime.Immutable
 
 import android.content.Context
+import com.hamzah.blaze.transfer.TRANSFERRED_COLLECTION_ID
+import com.hamzah.blaze.transfer.TRANSFERRED_DEFAULT_NAME
 import com.hamzah.blaze.util.Platform
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,7 +17,8 @@ enum class CollectionKind {
     MUSIC,
     CUSTOM,
     UNCOMPLETED,
-    UNWATCHED
+    UNWATCHED,
+    TRANSFERRED
 }
 
 @Immutable
@@ -83,6 +86,14 @@ object CollectionsStore {
             current += MediaCollection("unwatched", "Unwatched", CollectionKind.UNWATCHED)
             changed = true
         }
+        if (current.none { it.id == TRANSFERRED_COLLECTION_ID || it.kind == CollectionKind.TRANSFERRED }) {
+            current += MediaCollection(
+                TRANSFERRED_COLLECTION_ID,
+                TRANSFERRED_DEFAULT_NAME,
+                CollectionKind.TRANSFERRED
+            )
+            changed = true
+        }
         if (changed) saveLocked(prefs, current)
         current
     }
@@ -99,6 +110,7 @@ object CollectionsStore {
         val assigned = assignments[item.folder.absolutePath]
         if (assigned != null && collections.any { it.id == assigned }) return assigned
         val preferred = when {
+            item.platform == Platform.TRANSFERRED -> CollectionKind.TRANSFERRED
             item.mediaType == MediaType.IMAGE -> CollectionKind.PHOTOS
             item.mediaType == MediaType.AUDIO -> CollectionKind.MUSIC
             item.platform == Platform.SNAPTUBE -> CollectionKind.SNAPTUBE
@@ -129,6 +141,7 @@ object CollectionsStore {
             CollectionKind.CUSTOM -> emptyList()
             CollectionKind.UNCOMPLETED -> emptyList()
             CollectionKind.UNWATCHED -> emptyList()
+            CollectionKind.TRANSFERRED -> emptyList()
         }
         return fallbacks.firstNotNullOfOrNull { kind ->
             collections.firstOrNull { it.kind == kind }?.id

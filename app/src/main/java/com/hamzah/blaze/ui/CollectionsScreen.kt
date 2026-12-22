@@ -123,6 +123,7 @@ fun CollectionsScreen(
                                             CollectionKind.CUSTOM -> "Custom collection"
                                             CollectionKind.UNCOMPLETED -> "Continue watching"
                                             CollectionKind.UNWATCHED -> "Not watched yet"
+                                            CollectionKind.TRANSFERRED -> "Received from nearby devices"
                                         }
                                     )
                                 )
@@ -134,7 +135,8 @@ fun CollectionsScreen(
                         )
                     }
                     if (collection.kind != CollectionKind.UNCOMPLETED &&
-                        collection.kind != CollectionKind.UNWATCHED
+                        collection.kind != CollectionKind.UNWATCHED &&
+                        collection.kind != CollectionKind.TRANSFERRED
                     ) {
                         IconButton(onClick = { renameTarget = collection }) {
                             Icon(

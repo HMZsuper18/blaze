@@ -58,6 +58,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
@@ -155,6 +156,8 @@ import com.hamzah.blaze.i18n.tf
 import com.hamzah.blaze.i18n.tr
 import com.hamzah.blaze.i18n.trf
 import com.hamzah.blaze.i18n.trItems
+import com.hamzah.blaze.transfer.TRANSFERRED_COLLECTION_ID
+import com.hamzah.blaze.transfer.TransferManager
 import com.hamzah.blaze.util.CriticalPermissions
 import com.hamzah.blaze.util.AudioWaveform
 import com.hamzah.blaze.util.FileActions
@@ -198,7 +201,8 @@ private fun sortedCollections(items: List<MediaCollection>): List<MediaCollectio
                     CollectionKind.VIDEOS -> 3
                     CollectionKind.PHOTOS -> 4
                     CollectionKind.MUSIC -> 5
-                    CollectionKind.CUSTOM -> 6
+                    CollectionKind.TRANSFERRED -> 6
+                    CollectionKind.CUSTOM -> 7
                 }
             },
             { it.name.lowercase() }
@@ -209,8 +213,7 @@ private data class UiData(
     val records: List<DownloadRecord>,
     val downloaded: List<DownloadedMedia>,
     val collections: List<MediaCollection>,
-    val assignments: Map<String, String>,
-    val uncompressedPaths: List<String>
+    val assignments: Map<String, String>
 )
 
 private fun loadUiData(context: android.content.Context): UiData {
@@ -238,8 +241,7 @@ private fun loadUiData(context: android.content.Context): UiData {
         records = records,
         downloaded = merged,
         collections = collections,
-        assignments = CollectionsStore.assignments(context),
-        uncompressedPaths = MediaCompression.uncompressedPaths(context, merged)
+        assignments = CollectionsStore.assignments(context)
     )
 }
 
@@ -263,6 +265,7 @@ fun BlazeRoot() {
     var showNewCollectionForMove by remember { mutableStateOf(false) }
     var showAddLinkDialog by remember { mutableStateOf(false) }
     var showDeleteSelectedDialog by remember { mutableStateOf(false) }
+    var showTransfer by rememberSaveable { mutableStateOf(false) }
 
     fun clearSelection() {
         selectionMode = false
@@ -277,6 +280,7 @@ fun BlazeRoot() {
     var records by remember { mutableStateOf<List<DownloadRecord>>(emptyList()) }
     var downloaded by remember { mutableStateOf<List<DownloadedMedia>>(emptyList()) }
     var uncompressedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var initialMediaEntranceDone by remember { mutableStateOf(false) }
     var snaptubeVisible by remember { mutableStateOf(SnaptubeImporter.isDirectLibraryEnabled(context)) }
     val compressionState by MediaCompression.state.collectAsState()
     val decompressionState by DecompressionQueue.state.collectAsState()
@@ -298,7 +302,6 @@ fun BlazeRoot() {
             downloaded = data.downloaded
             collections = data.collections
             assignments = data.assignments
-            uncompressedPaths = data.uncompressedPaths
             if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
                 selectedCollectionId = null
             }
@@ -309,11 +312,14 @@ fun BlazeRoot() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasStorage = Storage.hasAccess(context)
-                refresh()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        TransferManager.completedEvents.collect { refresh() }
     }
 
     val updateStatus by UpdateManager.status.collectAsState()
@@ -347,8 +353,21 @@ fun BlazeRoot() {
         return
     }
 
+    LaunchedEffect(downloaded.isNotEmpty()) {
+        if (downloaded.isNotEmpty() && !initialMediaEntranceDone) {
+            delay(900L)
+            initialMediaEntranceDone = true
+        }
+    }
+
+    LaunchedEffect(downloaded, compressionState.active) {
+        uncompressedPaths = withContext(Dispatchers.IO) {
+            MediaCompression.uncompressedPaths(context, downloaded)
+        }
+    }
+
     LaunchedEffect(Unit) {
-        delay(2500)
+        delay(1200)
         withContext(Dispatchers.IO) {
             SnaptubeImporter.prepareDirectMode(context)
             ThumbnailStore.migrateLegacy(Storage.root())
@@ -394,7 +413,6 @@ fun BlazeRoot() {
                     downloaded = data.downloaded
                     collections = data.collections
                     assignments = data.assignments
-                    uncompressedPaths = data.uncompressedPaths
                     if (selectedCollectionId != null && collections.none { it.id == selectedCollectionId }) {
                         selectedCollectionId = null
                     }
@@ -407,14 +425,33 @@ fun BlazeRoot() {
         }
     }
 
-    BackHandler(enabled = selectionMode) {
+    BackHandler(enabled = !showTransfer && selectionMode) {
         clearSelection()
     }
-    BackHandler(enabled = !selectionMode && selectedCollectionId != null) {
+    BackHandler(enabled = !showTransfer && !selectionMode && selectedCollectionId != null) {
         selectedCollectionId = null
     }
-    BackHandler(enabled = !selectionMode && tab != BlazeTab.Downloads) {
+    BackHandler(enabled = !showTransfer && !selectionMode && tab != BlazeTab.Downloads) {
         tab = BlazeTab.Downloads
+    }
+
+    if (showTransfer) {
+        TransferScreen(
+            collections = collections,
+            downloaded = downloaded,
+            assignments = assignments,
+            onClose = {
+                showTransfer = false
+                refresh()
+            },
+            onOpenTransferred = {
+                showTransfer = false
+                selectedCollectionId = TRANSFERRED_COLLECTION_ID
+                tab = BlazeTab.Downloads
+                refresh()
+            }
+        )
+        return
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -456,6 +493,7 @@ fun BlazeRoot() {
                     assignments = assignments,
                     selectedCollectionId = selectedCollectionId,
                     hasStorage = hasStorage,
+                    playInitialEntrance = !initialMediaEntranceDone && downloaded.isNotEmpty(),
                     onSelectCollection = { selectedCollectionId = it },
                     selectionMode = selectionMode,
                     selectedFolders = selectedFolders,
@@ -550,6 +588,10 @@ fun BlazeRoot() {
                 onMenuOpenChange = { menuOpen = it },
                 onOpenFolder = { FileActions.openRoot(context) },
                 onAddLink = { showAddLinkDialog = true },
+                onOpenTransfer = {
+                    clearSelection()
+                    showTransfer = true
+                },
                 snaptubeVisible = snaptubeVisible,
                 onToggleSnaptube = {
                     val next = !snaptubeVisible
@@ -850,6 +892,7 @@ private fun DownloadsScreen(
     assignments: Map<String, String>,
     selectedCollectionId: String?,
     hasStorage: Boolean,
+    playInitialEntrance: Boolean,
     onSelectCollection: (String?) -> Unit,
     selectionMode: Boolean,
     selectedFolders: Set<String>,
@@ -865,11 +908,12 @@ private fun DownloadsScreen(
     onOpenDownloadedFolder: (DownloadedMedia) -> Unit,
     onDeleteDownloaded: (DownloadedMedia) -> Unit
 ) {
-    val active = records.filter { it.status in activeStatuses }
-    val failed = records.filter {
+    val selectedCollection = collections.firstOrNull { it.id == selectedCollectionId }
+    val isTransferred = selectedCollection?.kind == CollectionKind.TRANSFERRED
+    val active = if (isTransferred) emptyList() else records.filter { it.status in activeStatuses }
+    val failed = if (isTransferred) emptyList() else records.filter {
         it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
     }
-    val selectedCollection = collections.firstOrNull { it.id == selectedCollectionId }
     val visibleDownloaded = when {
         selectedCollectionId == null -> downloaded
         selectedCollection?.kind == CollectionKind.UNCOMPLETED -> downloaded
@@ -1003,35 +1047,58 @@ private fun DownloadsScreen(
                     )
                 }
             }
-            gridItems(
-                visibleDownloaded,
-                key = { it.folder.absolutePath },
-                contentType = { "downloaded" }
-            ) { item ->
-                FadeInOnKey(
-                    key = gridMode,
-                    modifier = Modifier.animateItem(),
-                    durationMillis = 180
-                ) {
-                    if (gridMode) {
-                        DownloadedGridCard(
-                            item = item,
-                            selected = item.folder.absolutePath in selectedFolders,
-                            onPlay = { playItem(item) },
-                            onMove = { onToggleSelected(item) },
-                            onOpenFolder = { onOpenDownloadedFolder(item) },
-                            onDelete = { deleteTarget = item }
+            val grouped = visibleDownloaded.groupBy { it.mediaType }
+            val splitSections = isTransferred && grouped.count { it.value.isNotEmpty() } > 1
+            if (splitSections) {
+                for (type in listOf(MediaType.IMAGE, MediaType.AUDIO, MediaType.VIDEO)) {
+                    val sectionItems = grouped[type].orEmpty()
+                    if (sectionItems.isEmpty()) continue
+                    item(key = "transferred-section-$type", span = { GridItemSpan(maxLineSpan) }) {
+                        TransferredTypeSectionHeader(
+                            title = when (type) {
+                                MediaType.IMAGE -> tr("Photos")
+                                MediaType.AUDIO -> tr("Music")
+                                MediaType.VIDEO -> tr("Videos")
+                            }
                         )
-                    } else {
-                        DownloadedCard(
+                    }
+                    gridItemsIndexed(
+                        sectionItems,
+                        key = { _, item -> item.folder.absolutePath },
+                        contentType = { _, _ -> "downloaded-$type" }
+                    ) { index, item ->
+                        DownloadedCardSwitch(
                             item = item,
+                            gridMode = gridMode,
                             selected = item.folder.absolutePath in selectedFolders,
+                            modifier = Modifier.animateItem(),
+                            playEntrance = playInitialEntrance,
+                            entranceIndex = index,
                             onPlay = { playItem(item) },
                             onMove = { onToggleSelected(item) },
                             onOpenFolder = { onOpenDownloadedFolder(item) },
                             onDelete = { deleteTarget = item }
                         )
                     }
+                }
+            } else {
+                gridItemsIndexed(
+                    visibleDownloaded,
+                    key = { _, item -> item.folder.absolutePath },
+                    contentType = { _, _ -> "downloaded" }
+                ) { index, item ->
+                    DownloadedCardSwitch(
+                        item = item,
+                        gridMode = gridMode,
+                        selected = item.folder.absolutePath in selectedFolders,
+                        modifier = Modifier.animateItem(),
+                        playEntrance = playInitialEntrance,
+                        entranceIndex = index,
+                        onPlay = { playItem(item) },
+                        onMove = { onToggleSelected(item) },
+                        onOpenFolder = { onOpenDownloadedFolder(item) },
+                        onDelete = { deleteTarget = item }
+                    )
                 }
             }
         }
@@ -1069,6 +1136,86 @@ private fun DownloadsScreen(
                     Text(tr("Cancel"))
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun DownloadedCardSwitch(
+    item: DownloadedMedia,
+    gridMode: Boolean,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    playEntrance: Boolean = false,
+    entranceIndex: Int = 0,
+    onPlay: () -> Unit,
+    onMove: () -> Unit,
+    onOpenFolder: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val entrance = remember { Animatable(if (playEntrance) 0f else 1f) }
+    LaunchedEffect(playEntrance) {
+        if (playEntrance) {
+            delay(minOf(entranceIndex, 8) * 45L)
+            entrance.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
+            )
+        } else if (entrance.value < 1f) {
+            entrance.snapTo(1f)
+        }
+    }
+    val density = LocalDensity.current
+    val slidePx = with(density) { 18.dp.toPx() }
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = entrance.value
+            translationY = (1f - entrance.value) * slidePx
+        }
+    ) {
+        FadeInOnKey(
+            key = gridMode,
+            durationMillis = 180
+        ) {
+            if (gridMode) {
+                DownloadedGridCard(
+                    item = item,
+                    selected = selected,
+                    onPlay = onPlay,
+                    onMove = onMove,
+                    onOpenFolder = onOpenFolder,
+                    onDelete = onDelete
+                )
+            } else {
+                DownloadedCard(
+                    item = item,
+                    selected = selected,
+                    onPlay = onPlay,
+                    onMove = onMove,
+                    onOpenFolder = onOpenFolder,
+                    onDelete = onDelete
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransferredTypeSectionHeader(title: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
         )
     }
 }
@@ -1579,8 +1726,10 @@ private fun DownloadedCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         buildString {
-                            append(item.platform.label)
-                            append(" • ")
+                            if (item.platform.label.isNotBlank()) {
+                                append(item.platform.label)
+                                append(" • ")
+                            }
                             append(
                                 when (item.mediaType) {
                                     MediaType.VIDEO -> tr("Video")
@@ -1691,8 +1840,10 @@ private fun DownloadedGridCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     buildString {
-                        append(item.platform.label)
-                        append(" • ")
+                        if (item.platform.label.isNotBlank()) {
+                            append(item.platform.label)
+                            append(" • ")
+                        }
                         append(
                             when (item.mediaType) {
                                 MediaType.VIDEO -> tr("Video")
@@ -1736,7 +1887,7 @@ private fun DownloadedGridCard(
 }
 
 @Composable
-private fun MediaArt(item: DownloadedMedia, wide: Boolean = false) {
+internal fun MediaArt(item: DownloadedMedia, wide: Boolean = false) {
     val shape = MaterialTheme.shapes.medium
     var failedModel by remember(item.folder.absolutePath) { mutableStateOf<Any?>(null) }
     val model by produceState<Any?>(
@@ -2413,6 +2564,7 @@ private fun BlazeTopBar(
     onMenuOpenChange: (Boolean) -> Unit,
     onOpenFolder: () -> Unit,
     onAddLink: () -> Unit,
+    onOpenTransfer: () -> Unit,
     snaptubeVisible: Boolean,
     onToggleSnaptube: () -> Unit,
     updateAvailableVersion: String?,
@@ -2530,6 +2682,20 @@ private fun BlazeTopBar(
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr("Media transfer")) },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_transfer),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    onClick = {
+                                        onMenuOpenChange(false)
+                                        onOpenTransfer()
+                                    }
                                 )
                                 if (uncompressedCount > 0) {
                                     DropdownMenuItem(
