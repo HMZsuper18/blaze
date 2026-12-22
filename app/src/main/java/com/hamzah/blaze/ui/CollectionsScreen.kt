@@ -11,14 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,15 +25,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -49,6 +47,7 @@ import com.hamzah.blaze.i18n.t
 import com.hamzah.blaze.i18n.tr
 import com.hamzah.blaze.i18n.trf
 import com.hamzah.blaze.i18n.trItems
+import com.hamzah.blaze.ui.theme.BlazeYellow
 
 @Composable
 fun CollectionsScreen(
@@ -69,18 +68,25 @@ fun CollectionsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     tr("Organize your media"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.height(10.dp))
-                FilledTonalButton(onClick = { showAdd = true }) {
+                FilledTonalButton(
+                    onClick = { showAdd = true },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = BlazeYellow,
+                        contentColor = Color(0xFF3E2E00)
+                    )
+                ) {
+                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(tr("New"))
                 }
             }
@@ -98,65 +104,53 @@ fun CollectionsScreen(
                 ),
                 shape = MaterialTheme.shapes.large
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        collectionName(collection.name, collection.kind.name),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        buildString {
-                            append(
-                                tr(
-                                    when (collection.kind) {
-                                        CollectionKind.SNAPTUBE -> "Default for Snaptube"
-                                        CollectionKind.VIDEOS -> "Default for videos"
-                                        CollectionKind.PHOTOS -> "Default for photos"
-                                        CollectionKind.MUSIC -> "Default for audio"
-                                        CollectionKind.CUSTOM -> "Custom collection"
-                                        CollectionKind.UNCOMPLETED -> "Continue watching"
-                                        CollectionKind.UNWATCHED -> "Not watched yet"
-                                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(collectionName(collection.name, collection.kind.name), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            buildString {
+                                append(
+                                    tr(
+                                        when (collection.kind) {
+                                            CollectionKind.SNAPTUBE -> "Default for Snaptube"
+                                            CollectionKind.VIDEOS -> "Default for videos"
+                                            CollectionKind.PHOTOS -> "Default for photos"
+                                            CollectionKind.MUSIC -> "Default for audio"
+                                            CollectionKind.CUSTOM -> "Custom collection"
+                                            CollectionKind.UNCOMPLETED -> "Continue watching"
+                                            CollectionKind.UNWATCHED -> "Not watched yet"
+                                        }
+                                    )
                                 )
-                            )
-                            append(" • ")
-                            append(trItems(count))
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                                append(" • ")
+                                append(trItems(count))
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (collection.kind != CollectionKind.UNCOMPLETED &&
                         collection.kind != CollectionKind.UNWATCHED
                     ) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = { renameTarget = collection }) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_edit),
-                                    contentDescription = tr("Rename"),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(onClick = { deleteTarget = collection }) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_delete),
-                                    contentDescription = tr("Delete"),
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                        IconButton(onClick = { renameTarget = collection }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_edit),
+                                contentDescription = tr("Rename"),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(onClick = { deleteTarget = collection }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_delete),
+                                contentDescription = tr("Delete"),
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
@@ -168,9 +162,7 @@ fun CollectionsScreen(
                 tr("Long-press a media card to select it, then move selected items to a collection."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
+                modifier = Modifier.padding(top = 8.dp)
             )
         }
     }
@@ -217,7 +209,7 @@ fun CollectionsScreen(
     val delete = deleteTarget
     if (delete != null) {
         val deleteName = collectionName(delete.name, delete.kind.name)
-        BlazeAlertDialog(
+        AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text(trf("Delete “%s”?", deleteName)) },
             text = {
@@ -248,7 +240,6 @@ fun CollectionsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NameDialog(
     title: String,
@@ -258,40 +249,31 @@ private fun NameDialog(
     onConfirm: (String) -> Boolean
 ) {
     val context = LocalContext.current
-    val name = rememberTextFieldState(initial)
+    var name by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(name.text) {
-        if (error != null) error = null
-    }
 
-    BlazeAlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
 
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column {
                 OutlinedTextField(
-                    state = name,
-                    lineLimits = TextFieldLineLimits.SingleLine,
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
+                    singleLine = true,
                     shape = MaterialTheme.shapes.large,
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    labelPosition = TextFieldLabelPosition.Cutout(
-                        minimizedAlignment = Alignment.CenterHorizontally,
-                        expandedAlignment = Alignment.CenterHorizontally
-                    ),
-                    label = { Text(tr("Name")) },
-                    modifier = Modifier.fillMaxWidth()
+                    label = { Text(tr("Name")) }
                 )
                 if (error != null) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         error!!,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.fillMaxWidth()
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
@@ -299,7 +281,7 @@ private fun NameDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (!onConfirm(name.text.toString())) {
+                    if (!onConfirm(name)) {
                         error = t(context, "That name is already used.")
                     }
                 }

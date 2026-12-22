@@ -13,22 +13,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -281,8 +276,7 @@ private fun ShareSheet(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
-            ) { onClose() }
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            ) { onClose() },
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -298,44 +292,31 @@ private fun ShareSheet(
             shape = MaterialTheme.shapes.extraLarge
         ) {
             Column(Modifier.fillMaxWidth().heightIn(max = 780.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp)
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_flame),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 20.dp)
-                            .size(26.dp)
+                        modifier = Modifier.size(26.dp)
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 56.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Blaze",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (link != null) {
                         Text(
-                            "Blaze",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.fillMaxWidth()
+                            link.platform.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 6.dp)
                         )
-                        if (link != null) {
-                            Text(
-                                link.platform.label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
                     }
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                    ) {
+                    IconButton(onClick = onClose) {
                         Icon(painterResource(R.drawable.ic_cancel), contentDescription = tr("Close"))
                     }
                 }
@@ -385,7 +366,7 @@ private fun ShareSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = onClose, enabled = !submitting) {
@@ -414,7 +395,7 @@ private fun ShareSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = onClose, enabled = !submitting) {
@@ -457,17 +438,12 @@ private fun LoadingState(tick: Int) {
             )
         }
         Spacer(Modifier.height(14.dp))
-        Text(
-            trf("Reading video… %ds", seconds),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Text(trf("Reading video… %ds", seconds), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
         Text(
             if (seconds < 10) tr("Preparing the bundled downloader.") else tr("Still working on the video information."),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth()
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -479,36 +455,22 @@ private fun ErrorState(
     onClose: () -> Unit,
     canRetry: Boolean
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_warning),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            tr("Could not read this link"),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth()
-        )
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Could not read this link"), style = MaterialTheme.typography.titleMedium)
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 8,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canRetry) {
                 Button(onClick = onRetry) {
                     Text(tr("Retry"))
@@ -541,126 +503,97 @@ private fun ReadyState(
     }
     val isYouTube = link.platform == Platform.YOUTUBE
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (!probe.thumbnail.isNullOrBlank()) {
-            AsyncImage(
-                model = probe.thumbnail,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(178.dp)
-                    .clip(MaterialTheme.shapes.large)
-            )
-            Spacer(Modifier.height(12.dp))
-        }
-
-        Text(
-            probe.title,
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
+    if (!probe.thumbnail.isNullOrBlank()) {
+        AsyncImage(
+            model = probe.thumbnail,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(178.dp)
+                .clip(MaterialTheme.shapes.large)
         )
-        if (probe.durationSeconds > 0) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                Formatters.duration(probe.durationSeconds),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        Spacer(Modifier.height(12.dp))
+    }
 
-        if (probe.isImagePost) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                if (probe.imageCount == 1) {
-                    tr("1 photo will be saved to Blaze.")
-                } else {
-                    trf("%d photos will be saved to Blaze.", probe.imageCount)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            )
-            return@Column
-        }
+    Text(
+        probe.title,
+        style = MaterialTheme.typography.titleLarge,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis
+    )
+    if (probe.durationSeconds > 0) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            Formatters.duration(probe.durationSeconds),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 
+    if (probe.isImagePost) {
         Spacer(Modifier.height(16.dp))
         Text(
-            tr("Download"),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth()
+            if (probe.imageCount == 1) {
+                tr("1 photo will be saved to Blaze.")
+            } else {
+                trf("%d photos will be saved to Blaze.", probe.imageCount)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        return
+    }
+
+    Spacer(Modifier.height(16.dp))
+    Text(tr("Download"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = mediaType == MediaType.VIDEO,
+            onClick = { onMediaType(MediaType.VIDEO) },
+            label = { Text(tr("Video")) },
+            colors = chipColors()
+        )
+        FilterChip(
+            selected = mediaType == MediaType.AUDIO,
+            onClick = { onMediaType(MediaType.AUDIO) },
+            label = { Text(tr("Audio")) },
+            colors = chipColors()
+        )
+    }
+
+    if (mediaType == MediaType.VIDEO && heights.isNotEmpty()) {
+        Spacer(Modifier.height(16.dp))
+        Text(tr("Quality"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(
-                selected = mediaType == MediaType.VIDEO,
-                onClick = { onMediaType(MediaType.VIDEO) },
-                label = { Text(tr("Video")) },
-                colors = chipColors()
-            )
-            FilterChip(
-                selected = mediaType == MediaType.AUDIO,
-                onClick = { onMediaType(MediaType.AUDIO) },
-                label = { Text(tr("Audio")) },
-                colors = chipColors()
-            )
-        }
-
-        if (mediaType == MediaType.VIDEO && heights.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                tr("Quality"),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            CenteredChipRow {
-                heights.forEach { height ->
-                    FilterChip(
-                        selected = quality == height,
-                        onClick = { onQuality(height) },
-                        label = { Text("${height}p") },
-                        colors = chipColors()
-                    )
-                }
+            heights.forEach { height ->
+                FilterChip(
+                    selected = quality == height,
+                    onClick = { onQuality(height) },
+                    label = { Text("${height}p") },
+                    colors = chipColors()
+                )
             }
         }
+    }
 
-        if (mediaType == MediaType.AUDIO) {
-            Spacer(Modifier.height(14.dp))
-            Text(
-                tr("Best available audio • M4A"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+    if (mediaType == MediaType.AUDIO) {
+        Spacer(Modifier.height(14.dp))
+        Text(tr("Best available audio • M4A"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 
-        if (isYouTube) {
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(10.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    tr("Captions"),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.fillMaxWidth()
-                )
+    if (isYouTube) {
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(tr("Captions"), style = MaterialTheme.typography.titleSmall)
                 Text(
                     if (!probe.hasCaptions) {
                         tr("Not available for this video")
@@ -670,59 +603,38 @@ private fun ReadyState(
                         tr("Arabic and English only")
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(6.dp))
-                Switch(
-                    checked = wantsCaptions && probe.hasCaptions,
-                    onCheckedChange = onCaptions,
-                    enabled = probe.hasCaptions
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (wantsCaptions && probe.captionLanguages.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    probe.captionLanguages.forEach { language ->
-                        FilterChip(
-                            selected = captionLang == language,
-                            onClick = { onCaptionLang(language) },
-                            label = { Text(if (language == "ar") tr("Arabic") else tr("English")) },
-                            colors = chipColors()
-                        )
-                    }
+            Switch(
+                checked = wantsCaptions && probe.hasCaptions,
+                onCheckedChange = onCaptions,
+                enabled = probe.hasCaptions
+            )
+        }
+        if (wantsCaptions && probe.captionLanguages.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                probe.captionLanguages.forEach { language ->
+                    FilterChip(
+                        selected = captionLang == language,
+                        onClick = { onCaptionLang(language) },
+                        label = { Text(if (language == "ar") tr("Arabic") else tr("English")) },
+                        colors = chipColors()
+                    )
                 }
             }
-            if (!probe.hasCaptions) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    tr("No Arabic or English captions are available. The download will continue without captions."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+        }
+        if (!probe.hasCaptions) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                tr("No Arabic or English captions are available. The download will continue without captions."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 
-}
-
-@Composable
-private fun CenteredChipRow(content: @Composable RowScope.() -> Unit) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .widthIn(min = maxWidth),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content
-        )
-    }
 }
 
 @Composable

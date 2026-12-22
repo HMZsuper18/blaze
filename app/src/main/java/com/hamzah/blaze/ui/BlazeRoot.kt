@@ -59,14 +59,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -78,13 +76,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -112,10 +109,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.runtime.collectAsState
@@ -647,7 +646,7 @@ fun BlazeRoot() {
             it.folder.absolutePath in selectedFolders
         }
         val directCount = selectedItems.count { it.directSource }
-        BlazeAlertDialog(
+        AlertDialog(
             onDismissRequest = { showDeleteSelectedDialog = false },
             title = {
                 Text(
@@ -713,22 +712,17 @@ fun BlazeRoot() {
         val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
         ModalBottomSheet(
             onDismissRequest = { showMoveDialog = false },
-            sheetState = sheetState,
-            contentWindowInsets = { WindowInsets.safeDrawing }
+            sheetState = sheetState
         ) {
             Column(
                 Modifier
-                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(bottom = 24.dp)
             ) {
                 Text(
                     trf("Move %d item(s)", moveTargets.size),
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
                 )
                 Text(
                     tr("No collection"),
@@ -791,38 +785,29 @@ fun BlazeRoot() {
     }
 
     if (showNewCollectionForMove) {
-        val newName = rememberTextFieldState()
+        var newName by remember { mutableStateOf("") }
         var newError by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(newName.text) {
-            if (newError != null) newError = null
-        }
-        BlazeAlertDialog(
+        AlertDialog(
             onDismissRequest = { showNewCollectionForMove = false },
             title = { Text(tr("New collection")) },
             text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                Column {
                     OutlinedTextField(
-                        state = newName,
-                        lineLimits = TextFieldLineLimits.SingleLine,
+                        value = newName,
+                        onValueChange = {
+                            newName = it
+                            newError = null
+                        },
+                        singleLine = true,
                         shape = MaterialTheme.shapes.large,
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                        labelPosition = TextFieldLabelPosition.Cutout(
-                            minimizedAlignment = Alignment.CenterHorizontally,
-                            expandedAlignment = Alignment.CenterHorizontally
-                        ),
-                        label = { Text(tr("Name")) },
-                        modifier = Modifier.fillMaxWidth()
+                        label = { Text(tr("Name")) }
                     )
                     if (newError != null) {
                         Spacer(Modifier.height(6.dp))
                         Text(
                             newError!!,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.fillMaxWidth()
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -830,11 +815,7 @@ fun BlazeRoot() {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val created = CollectionsStore.create(
-                            context,
-                            newName.text.toString(),
-                            collections
-                        )
+                        val created = CollectionsStore.create(context, newName, collections)
                         if (created == null) {
                             newError = t(context, "That name is already used.")
                         } else {
@@ -958,9 +939,7 @@ private fun DownloadsScreen(
                         tr("No media in this collection."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 24.dp)
+                        modifier = Modifier.padding(top = 24.dp)
                     )
                 } else {
                     EmptyState(onAddLink = onAddLink)
@@ -1060,7 +1039,7 @@ private fun DownloadsScreen(
 
     val target = deleteTarget
     if (target != null) {
-        BlazeAlertDialog(
+        AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text(if (target.directSource) tr("Delete this SnapTube item?") else tr("Delete this video?")) },
             text = {
@@ -1137,37 +1116,25 @@ private fun StoragePermissionCard(onGrantAccess: () -> Unit) {
         ),
         shape = MaterialTheme.shapes.large
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painterResource(R.drawable.ic_warning),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.align(Alignment.CenterStart)
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     tr("Storage access needed"),
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 32.dp)
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 tr("Blaze writes downloads to its own folder on your storage. Android needs “All files access” for that folder."),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.fillMaxWidth()
+                color = MaterialTheme.colorScheme.onSecondaryContainer
             )
             Spacer(Modifier.height(12.dp))
             Button(onClick = onGrantAccess) {
@@ -1202,15 +1169,14 @@ private fun EmptyState(onAddLink: () -> Unit) {
         Text(
             tr("Nothing downloaded yet"),
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.fillMaxWidth()
+            color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(Modifier.height(6.dp))
         Text(
             tr("Share a link to Blaze or add one here.\nPick video or audio, quality and captions, then download."),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth()
+            textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(16.dp))
         Button(onClick = onAddLink) {
@@ -1219,7 +1185,6 @@ private fun EmptyState(onAddLink: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddLinkDialog(
     onDismiss: () -> Unit,
@@ -1229,40 +1194,32 @@ private fun AddLinkDialog(
     val clipboard = remember {
         context.getSystemService(android.content.ClipboardManager::class.java)
     }
-    val value = rememberTextFieldState()
+    var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(value.text) {
-        if (error != null) error = null
-    }
 
-    BlazeAlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("Add a link")) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column {
                 OutlinedTextField(
-                    state = value,
-                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                    value = value,
+                    onValueChange = {
+                        value = it
+                        error = null
+                    },
+                    singleLine = false,
+                    maxLines = 4,
                     shape = MaterialTheme.shapes.large,
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    labelPosition = TextFieldLabelPosition.Cutout(
-                        minimizedAlignment = Alignment.CenterHorizontally,
-                        expandedAlignment = Alignment.CenterHorizontally
-                    ),
                     label = { Text(tr("Link")) },
                     placeholder = { Text(tr("Paste a URL")) },
-                    isError = error != null,
-                    modifier = Modifier.fillMaxWidth()
+                    isError = error != null
                 )
                 if (error == null) {
                     Text(
                         tr("Supports YouTube, TikTok and Instagram links."),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 TextButton(
@@ -1273,7 +1230,7 @@ private fun AddLinkDialog(
                             ?.text
                             ?.toString()
                             ?.let {
-                                value.setTextAndPlaceCursorAtEnd(it)
+                                value = it
                                 error = null
                             }
                     }
@@ -1284,8 +1241,7 @@ private fun AddLinkDialog(
                     Text(
                         error!!,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.fillMaxWidth()
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
@@ -1293,7 +1249,7 @@ private fun AddLinkDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val link = UrlExtractor.extract(value.text.toString())
+                    val link = UrlExtractor.extract(value)
                     if (link == null) {
                         error = t(context, "That is not a supported link.")
                     } else {
@@ -1314,25 +1270,17 @@ private fun AddLinkDialog(
 
 @Composable
 private fun SectionHeader(title: String, trailing: (@Composable () -> Unit)? = null) {
-    Column(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.weight(1f)
         )
-        if (trailing != null) {
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                trailing()
-            }
-        }
+        trailing?.invoke()
     }
 }
 
@@ -1399,94 +1347,87 @@ private fun DownloadCard(
         ),
         shape = MaterialTheme.shapes.large
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(MediaSlotWidth)
-                    .height(MediaSlotHeight),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!record.thumbnail.isNullOrBlank()) {
-                    AsyncImage(
-                        model = thumbnailModel,
-                        contentDescription = null,
-                        contentScale = if (record.mediaType == MediaType.AUDIO) {
-                            ContentScale.Crop
-                        } else {
-                            ContentScale.Fit
-                        },
-                        modifier = if (record.mediaType == MediaType.AUDIO) {
-                            Modifier
-                                .size(MediaSlotHeight)
-                                .clip(MaterialTheme.shapes.medium)
-                        } else {
-                            Modifier
-                                .fillMaxSize()
-                                .clip(MaterialTheme.shapes.medium)
-                        }
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .width(MediaSlotWidth)
+                        .height(MediaSlotHeight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!record.thumbnail.isNullOrBlank()) {
+                        AsyncImage(
+                            model = thumbnailModel,
+                            contentDescription = null,
+                            contentScale = if (record.mediaType == MediaType.AUDIO) {
+                                ContentScale.Crop
+                            } else {
+                                ContentScale.Fit
+                            },
+                            modifier = if (record.mediaType == MediaType.AUDIO) {
+                                Modifier
+                                    .size(MediaSlotHeight)
+                                    .clip(MaterialTheme.shapes.medium)
+                            } else {
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(MaterialTheme.shapes.medium)
+                            }
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        record.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_download),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(30.dp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        buildString {
+                            append(record.platform.label)
+                            append(" • ")
+                            append(
+                                when (record.mediaType) {
+                                    MediaType.VIDEO -> tr("Video")
+                                    MediaType.AUDIO -> tr("Audio")
+                                    MediaType.IMAGE -> tr("Photos")
+                                }
+                            )
+                            if (record.mediaType == MediaType.VIDEO && record.quality != null) {
+                                append(" ")
+                                append(record.quality)
+                                append("p")
+                            }
+                            if (record.captionsWanted && record.captionLang != null) {
+                                append(" • ")
+                                append(if (record.captionLang == "ar") tr("Arabic SRT") else tr("English SRT"))
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        statusText(record),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = statusColor(record.status)
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                record.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                buildString {
-                    append(record.platform.label)
-                    append(" • ")
-                    append(
-                        when (record.mediaType) {
-                            MediaType.VIDEO -> tr("Video")
-                            MediaType.AUDIO -> tr("Audio")
-                            MediaType.IMAGE -> tr("Photos")
-                        }
-                    )
-                    if (record.mediaType == MediaType.VIDEO && record.quality != null) {
-                        append(" ")
-                        append(record.quality)
-                        append("p")
-                    }
-                    if (record.captionsWanted && record.captionLang != null) {
-                        append(" • ")
-                        append(if (record.captionLang == "ar") tr("Arabic SRT") else tr("English SRT"))
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                statusText(record),
-                style = MaterialTheme.typography.labelMedium,
-                color = statusColor(record.status),
-                modifier = Modifier.fillMaxWidth()
-            )
 
             if (active) {
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     BlazeProgressBar(
                         progress = record.progress,
                         indeterminate = record.status != DownloadStatus.DOWNLOADING || record.progress <= 0,
@@ -1518,8 +1459,7 @@ private fun DownloadCard(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -1529,8 +1469,7 @@ private fun DownloadCard(
                 Text(
                     Formatters.bytes(file.length()),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -1540,7 +1479,7 @@ private fun DownloadCard(
                 Spacer(Modifier.height(2.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (record.status == DownloadStatus.COMPLETED) {
@@ -1626,72 +1565,63 @@ private fun DownloadedCard(
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(2.dp, borderColor)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             MediaArt(item)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                item.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                buildString {
-                    append(item.platform.label)
-                    append(" • ")
-                    append(
-                        when (item.mediaType) {
-                            MediaType.VIDEO -> tr("Video")
-                            MediaType.AUDIO -> tr("Audio")
-                            MediaType.IMAGE -> tr("Photos")
-                        }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        buildString {
+                            append(item.platform.label)
+                            append(" • ")
+                            append(
+                                when (item.mediaType) {
+                                    MediaType.VIDEO -> tr("Video")
+                                    MediaType.AUDIO -> tr("Audio")
+                                    MediaType.IMAGE -> tr("Photos")
+                                }
+                            )
+                            append(" • ")
+                            append(Formatters.bytes(item.size))
+                            if (item.mediaType == MediaType.IMAGE && item.imageCount > 0) {
+                                append(" • ")
+                                append(item.imageCount)
+                                append(tr(" photos"))
+                            }
+                            if (item.captionsFile != null) append(" • ")
+                            if (item.captionsFile != null) append(tr("Captions"))
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    append(" • ")
-                    append(Formatters.bytes(item.size))
-                    if (item.mediaType == MediaType.IMAGE && item.imageCount > 0) {
-                        append(" • ")
-                        append(item.imageCount)
-                        append(tr(" photos"))
-                    }
-                    if (item.captionsFile != null) append(" • ")
-                    if (item.captionsFile != null) append(tr("Captions"))
-                },
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth(),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconAction(
-                    painter = painterResource(R.drawable.ic_folder),
-                    description = tr("Open folder"),
-                    tint = if (selected) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    onClick = onOpenFolder,
-                    size = 36.dp
-                )
-                IconAction(
-                    painter = painterResource(R.drawable.ic_delete),
-                    description = tr("Delete video"),
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = onDelete,
-                    size = 36.dp
-                )
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_folder),
+                        description = tr("Open folder"),
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        onClick = onOpenFolder,
+                        size = 32.dp
+                    )
+                    IconAction(
+                        painter = painterResource(R.drawable.ic_delete),
+                        description = tr("Delete video"),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onDelete,
+                        size = 32.dp
+                    )
+                }
             }
         }
     }
@@ -1749,23 +1679,14 @@ private fun DownloadedGridCard(
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(2.dp, borderColor)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Column {
             MediaArt(item, wide = true)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(Modifier.padding(10.dp)) {
                 Text(
                     item.title,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -1783,15 +1704,12 @@ private fun DownloadedGridCard(
                         append(Formatters.bytes(item.size))
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.End
                 ) {
                     IconAction(
                         painter = painterResource(R.drawable.ic_folder),
@@ -2193,7 +2111,7 @@ private fun BottomPill(
                                     if (navWidth != measured) navWidth = measured
                                 }
                             }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2217,14 +2135,14 @@ private fun BottomPill(
                                 animationSpec = tween(240, easing = FastOutSlowInEasing),
                                 label = "navItemColor"
                             )
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .clickable { onSelectTab(destination) }
                                     .background(pillColor)
-                                    .padding(horizontal = 22.dp, vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                    .padding(horizontal = 26.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     painter = painterResource(
@@ -2236,14 +2154,21 @@ private fun BottomPill(
                                     ),
                                     contentDescription = null,
                                     tint = itemColor,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     tr(destination.label),
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        lineHeight = 1.6.em,
+                                        lineHeightStyle = LineHeightStyle(
+                                            alignment = LineHeightStyle.Alignment.Center,
+                                            trim = LineHeightStyle.Trim.None
+                                        ),
+                                        textAlign = TextAlign.Center
+                                    ),
                                     color = itemColor,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -2330,7 +2255,7 @@ private fun PillAction(
     ) {
         Icon(
             painter = painterResource(icon),
-            contentDescription = tr(label),
+            contentDescription = label,
             tint = shown,
             modifier = Modifier.size(26.dp)
         )
@@ -2348,33 +2273,24 @@ private fun CompressionBanner(state: CompressionUiState) {
         ),
         shape = MaterialTheme.shapes.large
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painter = painterResource(R.drawable.ic_compress),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .align(Alignment.CenterStart)
+                    modifier = Modifier.size(20.dp)
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     tr("Compressing videos to HEVC"),
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 52.dp)
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     "${state.overallProgress}%",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -2384,33 +2300,35 @@ private fun CompressionBanner(state: CompressionUiState) {
                 height = 6.dp
             )
             Spacer(Modifier.height(8.dp))
-            Text(
-                buildList {
-                    add(state.currentTitle ?: tr("Preparing…"))
-                    if (state.total > 0) {
-                        add(
-                            trf(
-                                "%d of %d",
-                                (state.processed + 1).coerceAtMost(state.total),
-                                state.total
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildList {
+                        add(state.currentTitle ?: tr("Preparing…"))
+                        if (state.total > 0) {
+                            add(
+                                trf(
+                                    "%d of %d",
+                                    (state.processed + 1).coerceAtMost(state.total),
+                                    state.total
+                                )
                             )
-                        )
-                    }
-                    if (state.savedBytes > 0) {
-                        add(trf("saved %s", Formatters.bytes(state.savedBytes)))
-                    }
-                }.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            TextButton(
-                onClick = { MediaCompression.cancel(context) },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-            ) {
-                Text(tr("Cancel"))
+                        }
+                        if (state.savedBytes > 0) {
+                            add(trf("saved %s", Formatters.bytes(state.savedBytes)))
+                        }
+                    }.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { MediaCompression.cancel(context) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text(tr("Cancel"))
+                }
             }
         }
     }
@@ -2427,33 +2345,24 @@ private fun DecompressionBanner(state: DecompressionUiState) {
         ),
         shape = MaterialTheme.shapes.large
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painter = painterResource(R.drawable.ic_compress),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .align(Alignment.CenterStart)
+                    modifier = Modifier.size(20.dp)
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     tr("Making videos compatible"),
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 52.dp)
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     "${state.overallProgress}%",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -2463,66 +2372,34 @@ private fun DecompressionBanner(state: DecompressionUiState) {
                 height = 6.dp
             )
             Spacer(Modifier.height(8.dp))
-            Text(
-                buildList {
-                    add(state.currentTitle ?: tr("Preparing…"))
-                    if (state.total > 0) {
-                        add(
-                            trf(
-                                "%d of %d",
-                                (state.processed + 1).coerceAtMost(state.total),
-                                state.total
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildList {
+                        add(state.currentTitle ?: tr("Preparing…"))
+                        if (state.total > 0) {
+                            add(
+                                trf(
+                                    "%d of %d",
+                                    (state.processed + 1).coerceAtMost(state.total),
+                                    state.total
+                                )
                             )
-                        )
-                    }
-                }.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            TextButton(
-                onClick = { DecompressionQueue.cancel(context) },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-            ) {
-                Text(tr("Cancel"))
+                        }
+                    }.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { DecompressionQueue.cancel(context) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text(tr("Cancel"))
+                }
             }
         }
-    }
-}
-
-/**
- * Menu labels are centred across the whole menu item. The optional icon sits
- * symmetrically inside the same horizontal padding so it never shifts the
- * Arabic or English label off centre.
- */
-@Composable
-private fun MenuItemContent(
-    text: String,
-    icon: Int,
-    iconTint: Color = Color.Unspecified,
-    showIcon: Boolean = true
-) {
-    val resolvedTint = if (iconTint == Color.Unspecified) LocalContentColor.current else iconTint
-    Box(modifier = Modifier.fillMaxWidth()) {
-        if (showIcon) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = null,
-                tint = resolvedTint,
-                modifier = Modifier
-                    .size(22.dp)
-                    .align(Alignment.CenterStart)
-            )
-        }
-        Text(
-            text = text,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 34.dp),
-            maxLines = 2
-        )
     }
 }
 
@@ -2555,7 +2432,7 @@ private fun BlazeTopBar(
         durationMillis = 170
     ) {
     if (selectionMode) {
-        CenterAlignedTopAppBar(
+        TopAppBar(
             windowInsets = barInsets,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background
@@ -2590,32 +2467,27 @@ private fun BlazeTopBar(
                 durationMillis = 170
             ) {
             if (tab == BlazeTab.Downloads) {
-                CenterAlignedTopAppBar(
+                TopAppBar(
                     windowInsets = barInsets,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent
                     ),
-                    navigationIcon = {
-                        Box(
-                            modifier = Modifier.size(56.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_flame),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(40.dp)
                             )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "Blaze",
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                    },
-                    title = {
-                        Text(
-                            text = "Blaze",
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
                     },
                     actions = {
                         IconButton(onClick = onAddLink) {
@@ -2628,38 +2500,30 @@ private fun BlazeTopBar(
                             DropdownMenu(
                                 expanded = menuOpen,
                                 onDismissRequest = { onMenuOpenChange(false) },
-                                modifier = Modifier.widthIn(min = 260.dp),
                                 shape = MaterialTheme.shapes.large,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 tonalElevation = 4.dp,
                                 shadowElevation = 10.dp
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            top = 10.dp,
-                                            bottom = 4.dp
-                                        )
+                                    modifier = Modifier.padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 10.dp,
+                                        bottom = 4.dp
+                                    )
                                 ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
+                                    Column {
                                         Text(
                                             text = "Blaze",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.fillMaxWidth()
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = trf("Version %s", BuildConfig.VERSION_NAME),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.fillMaxWidth()
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -2668,18 +2532,22 @@ private fun BlazeTopBar(
                                     color = MaterialTheme.colorScheme.outlineVariant
                                 )
                                 if (uncompressedCount > 0) {
-                                    val compressLabel = if (compressionActive) {
-                                        tr("Compressing videos…")
-                                    } else {
-                                        trf("Compress all videos to HEVC (%d)", uncompressedCount)
-                                    }
                                     DropdownMenuItem(
                                         enabled = !compressionActive,
                                         text = {
-                                            MenuItemContent(
-                                                text = compressLabel,
-                                                icon = R.drawable.ic_compress,
-                                                iconTint = if (compressionActive) {
+                                            Text(
+                                                if (compressionActive) {
+                                                    tr("Compressing videos…")
+                                                } else {
+                                                    trf("Compress all videos to HEVC (%d)", uncompressedCount)
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_compress),
+                                                contentDescription = null,
+                                                tint = if (compressionActive) {
                                                     MaterialTheme.colorScheme.onSurfaceVariant
                                                 } else {
                                                     MaterialTheme.colorScheme.primary
@@ -2692,12 +2560,16 @@ private fun BlazeTopBar(
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = {
-                                        MenuItemContent(
-                                            text = tr("Show SnapTube library"),
-                                            icon = R.drawable.ic_check,
-                                            iconTint = MaterialTheme.colorScheme.primary,
-                                            showIcon = snaptubeVisible
+                                    text = { Text(tr("Show SnapTube library")) },
+                                    leadingIcon = {
+                                        Icon(
+                                            painterResource(R.drawable.ic_check),
+                                            contentDescription = null,
+                                            tint = if (snaptubeVisible) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                Color.Transparent
+                                            }
                                         )
                                     },
                                     onClick = {
@@ -2706,10 +2578,11 @@ private fun BlazeTopBar(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = {
-                                        MenuItemContent(
-                                            text = tr("Open Blaze folder"),
-                                            icon = R.drawable.ic_folder
+                                    text = { Text(tr("Open Blaze folder")) },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_folder),
+                                            contentDescription = null
                                         )
                                     },
                                     onClick = {
@@ -2719,10 +2592,15 @@ private fun BlazeTopBar(
                                 )
                                 DropdownMenuItem(
                                     text = {
-                                        MenuItemContent(
-                                            text = if (isArabic) "English" else "العربية",
-                                            icon = R.drawable.ic_language,
-                                            iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        Text(
+                                            if (isArabic) "English" else "العربية"
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_language),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
                                     onClick = {
@@ -2732,14 +2610,19 @@ private fun BlazeTopBar(
                                 )
                                 DropdownMenuItem(
                                     text = {
-                                        MenuItemContent(
-                                            text = if (updateAvailableVersion != null) {
+                                        Text(
+                                            if (updateAvailableVersion != null) {
                                                 trf("Update available (v%s)", updateAvailableVersion)
                                             } else {
                                                 tr("Check for updates")
-                                            },
-                                            icon = R.drawable.ic_download,
-                                            iconTint = if (updateAvailableVersion != null) {
+                                            }
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_download),
+                                            contentDescription = null,
+                                            tint = if (updateAvailableVersion != null) {
                                                 MaterialTheme.colorScheme.primary
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -2756,7 +2639,7 @@ private fun BlazeTopBar(
                     }
                 )
             } else {
-                CenterAlignedTopAppBar(
+                TopAppBar(
                     windowInsets = barInsets,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,

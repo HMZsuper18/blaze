@@ -59,9 +59,8 @@ and Media3 for playback.
 - Captions have a single CC toggle. Drag the caption box with one finger to
   move it or pinch it with two fingers to resize it; the choice is remembered.
 - Pinch the video itself with two fingers to zoom in and out.
-- Tajawal font for Arabic and English interface text, with centered typography
-  so labels are exactly centered inside buttons, tabs, menus, dialogs, fields,
-  cards and player controls in both RTL and LTR layouts.
+- Tajawal font for Arabic and English interface text, with balanced vertical
+  metrics so labels and buttons sit centered.
 - Material 3 music player with TopAppBar, Music/Lyrics tabs, M3 artwork
   surface, Slider, IconToggleButtons, FilledIconButton transport controls and
   a ModalBottomSheet volume panel in the yellow Blaze theme.
@@ -70,9 +69,8 @@ and Media3 for playback.
   through Android's download manager without extra storage or notification
   permissions, verifies its signing certificate matches the installed app, and
   opens Android's system installer without requiring Google Play.
-- Display cutout and edge-to-edge safe-area padding across all screens,
-  dialogs, bottom sheets, overlays, share and permission screens, video and
-  music players, captions and the update dialog.
+- Display cutout and edge-to-edge safe insets on the main screens, video
+  player and music player.
 - Collections for Videos, Photos, Music, SnapTube, unfinished playback, and
   user-created groups.
 - Multi-select media with an X clear action and bulk delete.
@@ -112,10 +110,10 @@ The latest universal ARM release is available from GitHub Releases:
 <https://github.com/HMZsuper18/blaze/releases>
 
 Release APKs are signed for production and are not debuggable. Starting with
-v1.5.3, Blaze uses a new release signing key. Installing v1.5.3 over v1.5.2 or
-an older release, or over a debug build, requires uninstalling the old app
-first because the signing keys differ. After v1.5.3 is installed, in-app
-updates work normally.
+v1.5.3, Blaze uses a new release signing key. Installing v1.5.3 or newer over
+v1.5.2 or an older release, or over a debug build, requires uninstalling the
+old app first because the signing keys differ. After v1.5.3 is installed,
+in-app updates work normally.
 
 ## Build
 
