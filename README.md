@@ -72,6 +72,10 @@ and Media3 for playback.
   target that can be dragged and resized. Receive screens show a scannable
   yellow Blaze QR with the flame logo, and received files are saved to the
   Transferred files collection with duplicates kept under new names.
+- Every transferred video, audio track or photo album keeps its sidecar files
+  together in one folder: subtitles, thumbnail artwork, metadata, and all
+  extra images in a photo album travel with the media and are restored on the
+  receiving device.
 - In-app update checker for GitHub Releases: a What's new screen appears up to
   three times per release (then from the three-dot menu), downloads the APK
   through Android's download manager without extra storage or notification

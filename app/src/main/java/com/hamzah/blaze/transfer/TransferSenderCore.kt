@@ -93,7 +93,8 @@ class TransferSenderCore(
                 mime = it.mime,
                 size = it.size,
                 transferred = 0L,
-                done = false
+                done = false,
+                primary = it.isPrimary
             )
         },
         totalBytes = totalBytes,
@@ -698,7 +699,8 @@ class TransferSenderCore(
                 mime = spec.mime,
                 size = spec.size,
                 transferred = if (chunkCount == 0) 0L else fileAckedBytes[index].coerceAtMost(spec.size),
-                done = ackedBits[index].cardinality() == chunkCount
+                done = ackedBits[index].cardinality() == chunkCount,
+                primary = spec.isPrimary
             )
         }
     }

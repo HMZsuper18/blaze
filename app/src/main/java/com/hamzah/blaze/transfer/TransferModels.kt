@@ -36,19 +36,44 @@ enum class TransferPhase {
         get() = this == COMPLETED || this == FAILED || this == CANCELED
 }
 
+object TransferFileRole {
+    const val MAIN = "main"
+    const val CAPTION = "caption"
+    const val THUMBNAIL = "thumbnail"
+    const val METADATA = "metadata"
+    const val ATTACHMENT = "attachment"
+
+    val ALL = setOf(MAIN, CAPTION, THUMBNAIL, METADATA, ATTACHMENT)
+    val GROUP_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,80}$")
+}
+
 data class TransferFileSpec(
     val id: String,
     val name: String,
     val size: Long,
     val mime: String,
-    val lastModified: Long
+    val lastModified: Long,
+    val groupId: String = "",
+    val groupName: String = "",
+    val role: String = ""
 ) {
+    val isGrouped: Boolean
+        get() = groupId.isNotEmpty()
+
+    val isPrimary: Boolean
+        get() = !isGrouped || role == TransferFileRole.MAIN
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
         put("size", size)
         put("mime", mime)
         put("lastModified", lastModified)
+        if (isGrouped) {
+            put("groupId", groupId)
+            put("groupName", groupName)
+            put("role", role)
+        }
     }
 
     companion object {
@@ -60,12 +85,30 @@ data class TransferFileSpec(
             if (size < 0L) return null
             val mime = obj.optString("mime").take(120)
             val modified = obj.optLong("lastModified", 0L)
+            val rawGroupId = obj.optString("groupId", "")
+            val rawGroupName = obj.optString("groupName", "")
+            val rawRole = obj.optString("role", "")
+            val hasGrouping = rawGroupId.isNotEmpty() || rawGroupName.isNotEmpty() || rawRole.isNotEmpty()
+            var groupId = ""
+            var groupName = ""
+            var role = ""
+            if (hasGrouping) {
+                if (!TransferFileRole.GROUP_ID_REGEX.matches(rawGroupId)) return null
+                val safeGroup = TransferProtocol.safeDisplayName(rawGroupName, fallback = "")
+                if (safeGroup.isBlank() || rawRole !in TransferFileRole.ALL) return null
+                groupId = rawGroupId
+                groupName = safeGroup
+                role = rawRole
+            }
             return TransferFileSpec(
                 id = id,
                 name = TransferProtocol.safeDisplayName(rawName),
                 size = size,
                 mime = mime,
-                lastModified = modified
+                lastModified = modified,
+                groupId = groupId,
+                groupName = groupName,
+                role = role
             )
         }
     }
@@ -121,7 +164,8 @@ data class TransferFileUi(
     val mime: String,
     val size: Long,
     val transferred: Long,
-    val done: Boolean
+    val done: Boolean,
+    val primary: Boolean = true
 )
 
 data class TransferSessionUi(

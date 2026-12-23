@@ -1,13 +1,18 @@
 package com.hamzah.blaze.transfer
 
+import com.hamzah.blaze.data.DownloadedMedia
+import com.hamzah.blaze.data.MediaType
+import com.hamzah.blaze.util.Platform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -92,6 +97,149 @@ class TransferLoopbackTest {
         assertNotNull(completed)
         assertEquals(4, completed!!.savedNames.size)
         assertEquals(4, completed.files.count { it.done })
+
+        acceptJob.cancel()
+        sender.close()
+        server.shutdown()
+        base.deleteRecursively()
+    }
+
+    @Test
+    fun groupedTransferKeepsSidecarsWithMediaAndRenamesDuplicateItems(): Unit = runBlocking {
+        val base = Files.createTempDirectory("blaze-transfer-grouped").toFile()
+        val receiver = receiverIdentity("Receiver")
+        val savedFolders = CopyOnWriteArrayList<File>()
+        val server = testServer(base, receiver) { folders -> savedFolders.addAll(folders) }
+        val acceptJob = launch {
+            server.pendingFlow.collect { list ->
+                val pending = list.firstOrNull() ?: return@collect
+                delay(30)
+                server.acceptRequest(pending.id)
+            }
+        }
+        val port = server.startListening()
+
+        val sourceA = File(base, "src-a/Lesson").apply { mkdirs() }
+        val mainA = File(sourceA, "video.mp4").apply { writeBytes(patternBytes(1024)) }
+        val captionA = File(sourceA, "captions.srt").apply {
+            writeText("1\n00:00:00,000 --> 00:00:01,000\nLesson A caption\n")
+        }
+        val metadataA = File(sourceA, "metadata.json").apply {
+            writeText(
+                org.json.JSONObject()
+                    .put("title", "Lesson A")
+                    .put("url", "https://example.com/a")
+                    .put("watchedMs", 5000)
+                    .put("durationMs", 30000)
+                    .toString()
+            )
+        }
+        val thumbnailA = File(base, "cached-thumb-a.jpg").apply { writeBytes(patternBytes(80)) }
+
+        val sourceB = File(base, "src-b/Lesson").apply { mkdirs() }
+        val mainB = File(sourceB, "lesson-video.mp4").apply { writeBytes(patternBytes(737)) }
+        val metadataB = File(sourceB, "metadata.json").apply {
+            writeText(
+                org.json.JSONObject()
+                    .put("title", "Lesson B")
+                    .put("thumbnail", "https://example.com/thumb-b.jpg")
+                    .toString()
+            )
+        }
+        val thumbnailB = File(base, "cached-thumb-b.png").apply { writeBytes(patternBytes(65)) }
+
+        val items = listOf(
+            DownloadedMedia(
+                folder = sourceA,
+                platform = Platform.YOUTUBE,
+                title = "Lesson",
+                mainFile = mainA,
+                captionsFile = captionA,
+                mediaType = MediaType.VIDEO,
+                size = mainA.length(),
+                lastModified = mainA.lastModified(),
+                thumbnailUrl = null,
+                thumbnailFile = thumbnailA,
+                sourceUrl = null
+            ),
+            DownloadedMedia(
+                folder = sourceB,
+                platform = Platform.YOUTUBE,
+                title = "Lesson",
+                mainFile = mainB,
+                captionsFile = null,
+                mediaType = MediaType.VIDEO,
+                size = mainB.length(),
+                lastModified = mainB.lastModified(),
+                thumbnailUrl = null,
+                thumbnailFile = thumbnailB,
+                sourceUrl = null
+            )
+        )
+        val sources = TransferSelection.buildSources(items)
+        val specs = sources.map { it.spec }
+        assertEquals(2, TransferProtocol.mediaCount(specs))
+        assertNull(TransferProtocol.validateFiles(specs))
+
+        val sender = TransferSenderCore(
+            identity = senderIdentity("Sender"),
+            target = QrEndpoint("127.0.0.1", port, receiver.fingerprint, "Receiver", "Test phone"),
+            sources = sources,
+            ioDispatcher = Dispatchers.IO,
+            channelCountOverride = 2
+        )
+        sender.start()
+        withTimeout(45_000) { sender.join() }
+        val state = sender.state.value
+        assertEquals("error=${state.errorKey}", TransferPhase.COMPLETED, state.phase)
+        assertEquals(sources.sumOf { it.spec.size }, state.transferredBytes)
+        assertEquals(listOf("video.mp4", "lesson-video.mp4"), state.savedNames)
+        assertEquals(2, savedFolders.size)
+
+        val finalRoot = File(base, "final")
+        val groups = finalRoot.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }.orEmpty()
+        assertEquals(listOf("Lesson", "Lesson (2)"), groups.map { it.name })
+        assertEquals(setOf("Lesson", "Lesson (2)"), savedFolders.map { it.name }.toSet())
+
+        val firstFolder = groups[0]
+        assertEquals(
+            setOf("video.mp4", "captions.srt", "thumbnail.jpg", "metadata.json"),
+            firstFolder.listFiles()?.map { it.name }?.toSet()
+        )
+        assertArrayEquals(patternBytes(1024), File(firstFolder, "video.mp4").readBytes())
+        assertEquals(captionA.readText(), File(firstFolder, "captions.srt").readText())
+        assertArrayEquals(patternBytes(80), File(firstFolder, "thumbnail.jpg").readBytes())
+        val firstMetadata = org.json.JSONObject(File(firstFolder, "metadata.json").readText())
+        assertEquals("Lesson A", firstMetadata.getString("title"))
+        assertEquals("https://example.com/a", firstMetadata.getString("url"))
+        assertEquals(5000L, firstMetadata.getLong("watchedMs"))
+        assertEquals(30000L, firstMetadata.getLong("durationMs"))
+        assertEquals("transfer", firstMetadata.getString("source"))
+        assertEquals("Sender", firstMetadata.getString("sender"))
+        assertEquals("video.mp4", firstMetadata.getString("originalName"))
+        assertEquals(TransferStorage.sha256(mainA), firstMetadata.getString("sha256"))
+        assertTrue(firstMetadata.getLong("receivedAt") > 0L)
+
+        val secondFolder = groups[1]
+        assertEquals(
+            setOf("lesson-video.mp4", "thumbnail.png", "metadata.json"),
+            secondFolder.listFiles()?.map { it.name }?.toSet()
+        )
+        assertArrayEquals(patternBytes(737), File(secondFolder, "lesson-video.mp4").readBytes())
+        assertArrayEquals(patternBytes(65), File(secondFolder, "thumbnail.png").readBytes())
+        val secondMetadata = org.json.JSONObject(File(secondFolder, "metadata.json").readText())
+        assertEquals("Lesson B", secondMetadata.getString("title"))
+        assertEquals("https://example.com/thumb-b.jpg", secondMetadata.getString("thumbnail"))
+        assertEquals("transfer", secondMetadata.getString("source"))
+        assertEquals("Sender", secondMetadata.getString("sender"))
+        assertEquals("lesson-video.mp4", secondMetadata.getString("originalName"))
+        assertEquals(TransferStorage.sha256(mainB), secondMetadata.getString("sha256"))
+
+        val completed = server.sessionsFlow.value.firstOrNull { it.phase == TransferPhase.COMPLETED }
+        assertNotNull(completed)
+        assertEquals(2, completed!!.savedNames.size)
+        assertEquals(2, completed.savedFolders.size)
+        assertEquals(sources.size, completed.files.count { it.done })
 
         acceptJob.cancel()
         sender.close()

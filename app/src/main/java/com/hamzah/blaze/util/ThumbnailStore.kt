@@ -34,6 +34,7 @@ object ThumbnailStore {
     }
 
     fun find(folder: File): File? {
+        localSidecar(folder)?.let { return it }
         if (!::directory.isInitialized) return null
         val source = sourceOf(folder)
         if (source?.startsWith("watched") == true) {
@@ -133,6 +134,18 @@ object ThumbnailStore {
                 .filter { it.isDirectory }
                 .forEach { migrateLegacyThumbnail(it) }
         }
+    }
+
+    /**
+     * A thumbnail received with a media folder is already a valid local file;
+     * it can be shown immediately, before the background migration moves it
+     * into the private thumbnail cache.
+     */
+    private fun localSidecar(folder: File): File? {
+        if (!folder.isDirectory) return null
+        return extensions
+            .map { File(folder, "thumbnail.$it") }
+            .firstOrNull { it.isFile && it.length() > 0 }
     }
 
     private fun removeLegacyThumbnails(folder: File) {

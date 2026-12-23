@@ -73,7 +73,7 @@ object TransferNotifications {
 
             pending != null && state.receiveReady -> {
                 title = t(context, "Incoming transfer request")
-                text = tf(context, "%s wants to send %d files", pending.senderName, pending.files.size)
+                text = tf(context, "%s wants to send %d files", pending.senderName, TransferProtocol.mediaCount(pending.files))
                 percent = 0
                 indeterminate = true
             }

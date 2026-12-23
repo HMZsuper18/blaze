@@ -102,6 +102,51 @@ class TransferProtocolTest {
     }
 
     @Test
+    fun groupedManifestRoundTripsWhileLegacySpecsStayUntouched() {
+        val legacyObj = JSONObject()
+            .put("id", "legacy-1")
+            .put("name", "clip.mp4")
+            .put("size", 10)
+            .put("mime", "video/mp4")
+            .put("lastModified", 5)
+        val legacy = TransferFileSpec.fromJson(legacyObj)!!
+        assertEquals("", legacy.groupId)
+        assertEquals("", legacy.groupName)
+        assertEquals("", legacy.role)
+        assertFalse(legacyObj.has("groupId"))
+        assertTrue(legacy.isPrimary)
+
+        val grouped = listOf(
+            TransferFileSpec("g-main", "video.mp4", 100, "video/mp4", 1, "group-1", "Lesson", TransferFileRole.MAIN),
+            TransferFileSpec("g-cap", "captions.srt", 20, "application/x-subrip", 2, "group-1", "Lesson", TransferFileRole.CAPTION),
+            TransferFileSpec("g-thumb", "thumbnail.jpg", 10, "image/jpeg", 3, "group-1", "Lesson", TransferFileRole.THUMBNAIL),
+            TransferFileSpec("g-meta", "metadata.json", 5, "application/json", 4, "group-1", "Lesson", TransferFileRole.METADATA)
+        )
+        val array = TransferJson.filesToJson(grouped)
+        val parsed = TransferJson.filesFromJson(array)!!
+        assertEquals(grouped, parsed)
+        assertNull(TransferProtocol.validateFiles(parsed))
+        assertEquals(1, TransferProtocol.mediaCount(parsed))
+        assertEquals(listOf("video.mp4"), TransferProtocol.mediaFiles(parsed).map { it.name })
+        assertEquals(2, TransferProtocol.mediaCount(listOf(legacy) + TransferFileSpec("legacy-2", "two.mp3", 5, "audio/mpeg", 6)))
+    }
+
+    @Test
+    fun groupedManifestRejectsMalformedGroups() {
+        val main = TransferFileSpec("a", "video.mp4", 10, "video/mp4", 1, "group-1", "Lesson", TransferFileRole.MAIN)
+        val caption = TransferFileSpec("b", "captions.srt", 5, "application/x-subrip", 2, "group-1", "Lesson", TransferFileRole.CAPTION)
+        assertNotNull(TransferProtocol.validateFiles(listOf(caption)))
+        assertNotNull(TransferProtocol.validateFiles(listOf(main, main.copy(id = "a2"))))
+        assertNotNull(TransferProtocol.validateFiles(listOf(main.copy(role = "unknown"))))
+        assertNotNull(TransferProtocol.validateFiles(listOf(main.copy(groupId = "bad group id"))))
+        assertNotNull(TransferProtocol.validateFiles(listOf(main, caption.copy(groupName = "Other"))))
+        assertNotNull(TransferProtocol.validateFiles(listOf(main.copy(groupName = ""))))
+        assertNotNull(TransferProtocol.validateFiles(listOf(main.copy(groupId = "", groupName = "", role = TransferFileRole.MAIN))))
+        assertNotNull(TransferProtocol.validateFiles(listOf(main, caption.copy(groupId = "group-2"))))
+        assertNull(TransferProtocol.validateFiles(listOf(main, caption)))
+    }
+
+    @Test
     fun base64AndChunkBitsRoundTrip() {
         for (size in 0..40) {
             val data = ByteArray(size) { (it * 37 + 11).toByte() }

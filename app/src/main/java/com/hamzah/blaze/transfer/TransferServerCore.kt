@@ -784,11 +784,12 @@ class TransferServerCore(
                     sha256ByIndex = digests,
                     senderName = senderName
                 )
-                val names = stored.map { it.file.name }
-                val folders = stored.map { it.folder.absolutePath }
+                val primary = stored.filter { it.isPrimary }
+                val names = primary.map { it.file.name }
+                val folders = stored.map { it.folder }.distinctBy { it.absolutePath }
                 synchronized(lock) {
                     savedNames = names
-                    savedFolders = folders
+                    savedFolders = folders.map { it.absolutePath }
                     phase = TransferPhase.COMPLETED
                     errorKey = null
                     paused = false
@@ -798,7 +799,7 @@ class TransferServerCore(
                 removeActive(this)
                 closeControlAfterDone()
                 runCatching { TransferStorage.deleteRecursively(stagingDir) }
-                runCatching { onFilesSaved(stored.map { it.folder }, senderName) }
+                runCatching { onFilesSaved(folders, senderName) }
                 publish(force = true)
                 runCatching {
                     sendControl(
@@ -903,7 +904,8 @@ class TransferServerCore(
                         mime = state.spec.mime,
                         size = state.spec.size,
                         transferred = if (count == 0) 0L else state.receivedBytes.coerceAtMost(state.spec.size),
-                        done = state.bits.cardinality() == count
+                        done = state.bits.cardinality() == count,
+                        primary = state.spec.isPrimary
                     )
                 }
             }

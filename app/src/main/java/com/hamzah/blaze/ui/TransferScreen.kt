@@ -349,7 +349,7 @@ fun TransferScreen(
                         )
 
                         choosingDevice -> DeviceDiscoveryPane(
-                            selectedCount = selectedSources.size,
+                            selectedCount = selectedItems.size,
                             selectedBytes = selectedBytes,
                             devices = state.nearbyDevices,
                             onBack = { showSelectionSheet = true },
@@ -375,7 +375,7 @@ fun TransferScreen(
                             assignments = assignments,
                             selectedPaths = selectedSet,
                             pickerCollection = pickerCollection,
-                            selectedFileCount = selectedSources.size,
+                            selectedFileCount = selectedItems.size,
                             selectedBytes = selectedBytes,
                             onSelectCollection = { pickerCollection = it },
                             onReviewSelection = { showSelectionSheet = true },
@@ -417,7 +417,7 @@ fun TransferScreen(
     if (showSelectionSheet) {
         SelectionBottomSheet(
             selectedItems = selectedItems,
-            selectedFileCount = selectedSources.size,
+            selectedFileCount = selectedItems.size,
             selectedBytes = selectedBytes,
             sheetState = selectionSheetState,
             onDismiss = { showSelectionSheet = false },
@@ -1464,6 +1464,7 @@ private fun IncomingRequestCard(
     onAccept: () -> Unit,
     onReject: () -> Unit
 ) {
+    val pendingMedia = TransferProtocol.mediaFiles(pending.files)
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -1504,7 +1505,7 @@ private fun IncomingRequestCard(
                                 append(pending.senderModel)
                                 append(" • ")
                             }
-                            append(trf("%d files", pending.files.size))
+                            append(trf("%d files", pendingMedia.size))
                             append(" • ")
                             append(bytesText(pending.totalBytes))
                         },
@@ -1525,7 +1526,7 @@ private fun IncomingRequestCard(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            for (file in pending.files.take(4)) {
+            for (file in pendingMedia.take(4)) {
                 Text(
                     text = "• ${TransferProtocol.safeDisplayName(file.name)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -1534,9 +1535,9 @@ private fun IncomingRequestCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (pending.files.size > 4) {
+            if (pendingMedia.size > 4) {
                 Text(
-                    text = trf("+%d more", pending.files.size - 4),
+                    text = trf("+%d more", pendingMedia.size - 4),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1609,6 +1610,7 @@ private fun TransferProgressCard(
     onDismiss: (() -> Unit)? = null,
     onOpenCollection: (() -> Unit)? = null
 ) {
+    val progressFiles = session.files.filter { it.primary }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -1760,9 +1762,9 @@ private fun TransferProgressCard(
                 )
             }
 
-            if (session.files.isNotEmpty() && session.phase != TransferPhase.WAITING_APPROVAL) {
+            if (progressFiles.isNotEmpty() && session.phase != TransferPhase.WAITING_APPROVAL) {
                 Spacer(Modifier.height(12.dp))
-                for (file in session.files.take(5)) {
+                for (file in progressFiles.take(5)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1799,9 +1801,9 @@ private fun TransferProgressCard(
                         }
                     }
                 }
-                if (session.files.size > 5) {
+                if (progressFiles.size > 5) {
                     Text(
-                        text = trf("+%d more", session.files.size - 5),
+                        text = trf("+%d more", progressFiles.size - 5),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

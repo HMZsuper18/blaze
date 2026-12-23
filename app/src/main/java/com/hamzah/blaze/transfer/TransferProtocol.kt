@@ -192,10 +192,28 @@ object TransferProtocol {
             if (file.id.isBlank() || file.id.length > 80) return "Invalid file"
             if (file.size < 0L) return "Invalid file"
             if (safeDisplayName(file.name).isBlank()) return "Invalid file"
+            if (file.isGrouped) {
+                if (!TransferFileRole.GROUP_ID_REGEX.matches(file.groupId)) return "Invalid file"
+                if (safeDisplayName(file.groupName, fallback = "").isBlank()) return "Invalid file"
+                if (file.role !in TransferFileRole.ALL) return "Invalid file"
+            } else if (file.groupName.isNotEmpty() || file.role.isNotEmpty()) {
+                return "Invalid file"
+            }
+        }
+        val grouped = files.filter { it.isGrouped }.groupBy { it.groupId }
+        for (group in grouped.values) {
+            if (group.count { it.role == TransferFileRole.MAIN } != 1) return "Invalid file"
+            if (group.map { it.groupName }.distinct().size != 1) return "Invalid file"
         }
         if (totalBytes(files) == null) return "Invalid file"
         return null
     }
+
+    fun mediaFiles(files: List<TransferFileSpec>): List<TransferFileSpec> =
+        files.filter { it.isPrimary }
+
+    fun mediaCount(files: List<TransferFileSpec>): Int =
+        mediaFiles(files).size
 
     fun totalBytes(files: List<TransferFileSpec>): Long? {
         var total = 0L
