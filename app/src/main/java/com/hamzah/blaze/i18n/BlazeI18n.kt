@@ -292,6 +292,7 @@ object BlazeStrings {
         "Making videos compatible" to "جاري تجهيز الفيديوهات للتوافق",
         "Making 1 video compatible in the background" to "جاري تجهيز فيديو واحد للتوافق في الخلفية",
         "Making %d videos compatible in the background" to "جاري تجهيز %d فيديو للتوافق في الخلفية",
+        "Only compressed videos can be decompressed" to "الفيديوهات المضغوطة من Blaze بس هي اللي تقدر تفك ضغطها",
         "Compressing videos to HEVC" to "جاري ضغط الفيديوهات إلى HEVC",
         "Compress all videos to HEVC (%d)" to "ضغط كل الفيديوهات إلى HEVC (%d)",
         "Video compression" to "ضغط الفيديو",

@@ -175,9 +175,7 @@ private fun ShareSheet(
         state = ShareUiState.Loading
         try {
             val probe = YtDlpEngine.probe(context, shared.url, shared.platform)
-            quality = probe.videoHeights.firstOrNull { it <= 720 }
-                ?: probe.videoHeights.firstOrNull { it <= 1080 }
-                ?: probe.videoHeights.firstOrNull()
+            quality = com.hamzah.blaze.engine.VideoQuality.defaultQuality(probe.videoHeights)
             wantsCaptions = shared.platform == Platform.YOUTUBE && probe.hasCaptions
             captionLang = probe.defaultCaptionLanguage
             mediaType = if (probe.isImagePost) MediaType.IMAGE else {
@@ -497,9 +495,8 @@ private fun ReadyState(
     onCaptions: (Boolean) -> Unit,
     onCaptionLang: (String?) -> Unit
 ) {
-    val heights = remember(probe) {
-        val capped = probe.videoHeights.filter { it <= 1080 }
-        if (capped.isNotEmpty()) capped else probe.videoHeights.take(1)
+    val heights = remember(probe, quality) {
+        com.hamzah.blaze.engine.VideoQuality.selectableHeights(probe.videoHeights, quality)
     }
     val isYouTube = link.platform == Platform.YOUTUBE
 

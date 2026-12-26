@@ -11,8 +11,8 @@ class NewPipeDownloader : Downloader() {
         val connection = URL(request.url()).openConnection() as HttpURLConnection
         connection.requestMethod = request.httpMethod()
         connection.instanceFollowRedirects = true
-        connection.connectTimeout = 20_000
-        connection.readTimeout = 30_000
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
         connection.useCaches = false
         connection.setRequestProperty("User-Agent", USER_AGENT)
 

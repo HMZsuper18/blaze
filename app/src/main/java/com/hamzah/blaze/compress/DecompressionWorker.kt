@@ -85,12 +85,26 @@ object DecompressionQueue {
                 added++
             }
         }
-        if (added > 0) {
+        if (existing.isNotEmpty()) {
             savePending(context, existing)
-            _state.value = DecompressionUiState(active = true, total = existing.size)
+            if (added > 0 || !_state.value.active) {
+                _state.value = DecompressionUiState(active = true, total = existing.size)
+            }
             DecompressionScheduler.enqueue(context)
         }
         added
+    }
+
+    fun resume(context: Context): Boolean {
+        val pending = pendingPaths(context)
+        if (pending.isEmpty()) return false
+        synchronized(lock) {
+            if (!_state.value.active) {
+                _state.value = DecompressionUiState(active = true, total = pending.size)
+            }
+        }
+        DecompressionScheduler.enqueue(context)
+        return true
     }
 
     internal fun removePending(context: Context, path: String) = synchronized(lock) {
@@ -193,11 +207,11 @@ class DecompressionWorker(
             DecompressionQueue.finishRun(null)
             return Result.success()
         }
-        val total = initial.size
+        var total = initial.size
         val concurrency = chooseConcurrency(context, total)
         val completed = AtomicInteger(0)
         val failed = AtomicInteger(0)
-        val remaining = ArrayDeque(initial)
+        val inFlight = mutableSetOf<String>()
         val queueLock = Any()
         val notifyLock = Any()
         DecompressionQueue.updateState {
@@ -218,8 +232,12 @@ class DecompressionWorker(
                     launch(Dispatchers.IO) {
                         while (isActive && !isStopped) {
                             val path = synchronized(queueLock) {
-                                remaining.removeFirstOrNull()
+                                val next = DecompressionQueue.pendingPaths(context)
+                                    .firstOrNull { it !in inFlight }
+                                if (next != null) inFlight += next
+                                next
                             } ?: break
+                            try {
                             val file = File(path)
                             if (!file.isFile) {
                                 DecompressionQueue.removePending(context, path)
@@ -248,17 +266,29 @@ class DecompressionWorker(
                                     false
                                 )
                             }
-                            val ok = Decompressor.makeCompatible(context, file)
+                            val ok = runCatching { Decompressor.makeCompatible(context, file) }
+                                .getOrElse { e ->
+                                    if (e is CancellationException) throw e
+                                    Log.w(TAG, "Decompression failed for ${file.name}", e)
+                                    false
+                                }
                             if (ok) completed.incrementAndGet() else failed.incrementAndGet()
                             DecompressionQueue.removePending(context, path)
+                            val pendingCount = DecompressionQueue.pendingPaths(context).size
+                            val currentTotal = (completed.get() + failed.get() + pendingCount)
+                                .coerceAtLeast(total)
+                            total = currentTotal
                             DecompressionQueue.updateState {
                                 it.copy(
                                     active = true,
                                     completed = completed.get(),
                                     failed = failed.get(),
                                     fileProgress = 0,
-                                    total = total
+                                    total = currentTotal
                                 )
+                            }
+                            } finally {
+                                synchronized(queueLock) { inFlight.remove(path) }
                             }
                         }
                     }
@@ -290,8 +320,11 @@ class DecompressionWorker(
             throw cancel
         } catch (error: Throwable) {
             Log.e(TAG, "Decompression queue failed", error)
-            DecompressionQueue.updateState {
-                it.copy(active = false, fileProgress = 0)
+            val hasPending = DecompressionQueue.pendingPaths(context).isNotEmpty()
+            if (hasPending && !isStopped) {
+                DecompressionQueue.resume(context)
+            } else {
+                DecompressionQueue.finishRun(null)
             }
             return Result.success()
         } finally {

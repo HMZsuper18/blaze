@@ -13,7 +13,56 @@ object DownloadsScanner {
     private val imageExtensions = setOf("jpg", "jpeg", "png", "webp")
     private val mediaExtensions = videoExtensions + audioExtensions + imageExtensions
 
+    private var cachedSignature: String? = null
+    private var cachedItems: List<DownloadedMedia> = emptyList()
+
     fun scan(context: Context): List<DownloadedMedia> {
+        val signature = scanSignature(context)
+        if (signature == cachedSignature) return cachedItems
+        val result = scanUncached(context)
+        cachedSignature = signature
+        cachedItems = result
+        return result
+    }
+
+    private fun scanSignature(context: Context): String {
+        val root = Storage.root()
+        val directEnabled = SnaptubeImporter.isDirectLibraryEnabled(context)
+        val sb = StringBuilder(512).append(directEnabled)
+        if (root.isDirectory) {
+            for (platform in Platform.entries) {
+                if (platform == Platform.SNAPTUBE && !directEnabled) continue
+                val platformDir = File(root, platform.folder)
+                val folders = platformDir.listFiles()
+                    ?.filter { it.isDirectory && !it.name.startsWith(".") }
+                    ?.sortedBy { it.name }
+                    .orEmpty()
+                sb.append('|').append(platform.name)
+                for (folder in folders) {
+                    val files = folder.listFiles()
+                        ?.filter { it.isFile && !it.name.startsWith(".") }
+                        .orEmpty()
+                    val main = mainFile(files)
+                    sb.append(';').append(folder.name).append(':').append(folder.lastModified())
+                    if (main != null) {
+                        sb.append(':').append(main.length()).append(':').append(main.lastModified())
+                    }
+                    val meta = File(folder, "metadata.json")
+                    if (meta.isFile) sb.append(':').append(meta.lastModified())
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun mainFile(files: List<File>): File? {
+        return files.firstOrNull { it.name == "video.mp4" }
+            ?: files.firstOrNull { it.name == "audio.m4a" }
+            ?: files.filter { it.extension.lowercase() in mediaExtensions }
+                .maxByOrNull { it.length() }
+    }
+
+    private fun scanUncached(context: Context): List<DownloadedMedia> {
         val root = Storage.root()
         val items = mutableListOf<DownloadedMedia>()
         val directEnabled = SnaptubeImporter.isDirectLibraryEnabled(context)
@@ -30,11 +79,7 @@ object DownloadsScanner {
                 val files = folder.listFiles()
                     ?.filter { it.isFile && !it.name.startsWith(".") }
                     .orEmpty()
-                val main = files.firstOrNull { it.name == "video.mp4" }
-                    ?: files.firstOrNull { it.name == "audio.m4a" }
-                    ?: files.filter { it.extension.lowercase() in mediaExtensions }
-                        .maxByOrNull { it.length() }
-                    ?: continue
+                val main = mainFile(files) ?: continue
 
                 val extension = main.extension.lowercase()
                 val mediaType = when (extension) {
@@ -69,7 +114,7 @@ object DownloadsScanner {
                     thumbnailFile = if (mediaType == MediaType.IMAGE) {
                         main
                     } else {
-                        ThumbnailStore.find(folder)
+                        ThumbnailStore.peek(folder)
                     },
                     sourceUrl = metadata?.optString("url")?.takeIf { it.isNotBlank() },
                     progress = metadata?.toProgress(),

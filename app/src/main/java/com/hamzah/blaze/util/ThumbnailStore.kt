@@ -52,6 +52,16 @@ object ThumbnailStore {
         return migrateLegacyThumbnail(folder)
     }
 
+    /**
+     * Pure lookup with no legacy migration, deletions or MediaScanner IPC.
+     * Safe to call on the library scan hot path; on-demand cards upgrade via ensure().
+     */
+    fun peek(folder: File): File? {
+        localSidecar(folder)?.let { return it }
+        if (!::directory.isInitialized) return null
+        return targetFiles(folder).firstOrNull { it.isFile && it.length() > 0 }
+    }
+
     fun ensure(
         folder: File,
         url: String?,
@@ -351,8 +361,8 @@ object ThumbnailStore {
     private fun fetch(folder: File, url: String): File? {
         return runCatching {
             val connection = URL(url).openConnection() as HttpURLConnection
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 20_000
+            connection.connectTimeout = 8_000
+            connection.readTimeout = 10_000
             connection.instanceFollowRedirects = true
             connection.setRequestProperty(
                 "User-Agent",

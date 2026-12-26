@@ -32,6 +32,9 @@ class BlazeApp : Application() {
         if (MediaCompression.hasPending(this)) {
             CompressionScheduler.enqueue(this)
         }
+        if (com.hamzah.blaze.compress.DecompressionQueue.pendingPaths(this).isNotEmpty()) {
+            com.hamzah.blaze.compress.DecompressionQueue.resume(this)
+        }
         appScope.launch {
             delay(1_500)
             runCatching { YtDlpEngine.ensureReady(this@BlazeApp) }

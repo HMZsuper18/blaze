@@ -37,7 +37,8 @@ object CompressionMetadata {
         cache[file.absolutePath]?.let { cached ->
             if (cached.size == size && cached.modified == modified) return cached.compressed
         }
-        val detected = runCatching { scanForOpusBox(file) }.getOrDefault(false)
+        val detected = runCatching { hasOpusAudioTrack(file) }.getOrNull()
+            ?: runCatching { scanForOpusBox(file) }.getOrDefault(false)
         cache[file.absolutePath] = CacheEntry(size, modified, detected)
         return detected
     }
@@ -60,6 +61,26 @@ object CompressionMetadata {
         val file = File(folder, "metadata.json")
         if (!file.isFile) return null
         return runCatching { JSONObject(file.readText()) }.getOrNull()
+    }
+
+    private fun hasOpusAudioTrack(file: File): Boolean? {
+        val extractor = android.media.MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var foundAudio = false
+            for (index in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)
+                    ?: continue
+                if (!mime.startsWith("audio/")) continue
+                foundAudio = true
+                if (mime.equals("audio/opus", ignoreCase = true)) return true
+            }
+            if (foundAudio) false else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { extractor.release() }
+        }
     }
 
     private fun scanForOpusBox(file: File): Boolean {

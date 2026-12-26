@@ -32,9 +32,13 @@ object NewPipeEngine {
             val service = NewPipe.getServiceByUrl(url)
             val extractor = service.getStreamExtractor(url)
             val info = StreamInfo.getInfo(extractor)
-            val srt = runCatching { extractor.getSubtitles(MediaFormat.SRT) }
-                .getOrDefault(emptyList())
-            val subtitles = srt.ifEmpty { info.subtitles.orEmpty() }
+            val infoSubtitles = info.subtitles.orEmpty()
+            val subtitles = if (infoSubtitles.isNotEmpty()) {
+                infoSubtitles
+            } else {
+                runCatching { extractor.getSubtitles(MediaFormat.SRT) }
+                    .getOrDefault(emptyList())
+            }
             val built = buildInfo(info, subtitles, url)
             if (built == null) {
                 Log.d(TAG, "No directly downloadable formats for $url")
@@ -117,9 +121,10 @@ object NewPipeEngine {
             thumbnail = info.thumbnails.lastOrNull()?.url,
             durationSeconds = info.duration,
             language = null,
-            videoHeights = videos.mapNotNull { it.height.takeIf { h -> h > 0 } }
-                .distinct()
-                .sortedDescending(),
+            videoHeights = videos.mapNotNull {
+                val h = it.height.takeIf { h -> h > 0 }
+                if (h != null) VideoQuality.levelFor(it.width, h) else null
+            }.let(VideoQuality::qualityLevels),
             audioBitrates = audio.map { it.averageBitrate }.filter { it > 0 }
                 .distinct()
                 .sortedDescending(),

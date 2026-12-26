@@ -127,9 +127,7 @@ class DownloadQueueWorker(
             val quality = if (isImage) {
                 null
             } else {
-                record.quality
-                    ?: probe.videoHeights.firstOrNull { it <= 720 }
-                    ?: probe.videoHeights.firstOrNull()
+                com.hamzah.blaze.engine.VideoQuality.resolveQuality(record.quality, probe.videoHeights)
             }
             current = record.copy(
                 title = probe.title,

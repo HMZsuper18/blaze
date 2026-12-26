@@ -29,6 +29,12 @@ object SnaptubeImporter {
     @Volatile
     private var directModePrepared = false
 
+    @Volatile
+    private var metadataStamp: String? = null
+    @Volatile
+    private var metadataCache: List<SnaptubeMeta> = emptyList()
+    private val indexFolderCache = java.util.concurrent.ConcurrentHashMap<String, File>()
+
     private data class SnaptubeMeta(
         val path: String,
         val title: String,
@@ -86,7 +92,7 @@ object SnaptubeImporter {
                     size = source.length(),
                     lastModified = source.lastModified(),
                     thumbnailUrl = meta?.cover?.takeIf { it.isNotBlank() },
-                    thumbnailFile = ThumbnailStore.find(indexDir),
+                    thumbnailFile = ThumbnailStore.peek(indexDir),
                     sourceUrl = meta?.url?.takeIf { it.isNotBlank() },
                     progress = PlaybackProgressStore.read(indexDir),
                     openFolder = source.parentFile ?: directory,
@@ -183,11 +189,13 @@ object SnaptubeImporter {
     }
 
     private fun indexFolder(context: Context, source: File): File {
+        val path = source.absolutePath
+        indexFolderCache[path]?.let { cached -> if (cached.isDirectory) return cached }
         val directory = File(context.filesDir, "snaptube-index")
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(source.absolutePath.toByteArray(Charsets.UTF_8))
         val key = digest.take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        return File(directory, key).apply { mkdirs() }
+        return File(directory, key).apply { mkdirs() }.also { indexFolderCache[path] = it }
     }
 
     fun isDirectLibraryEnabled(context: Context): Boolean =
@@ -292,6 +300,8 @@ object SnaptubeImporter {
     private fun metadata(): List<SnaptubeMeta> {
         val dbFile = File(sourceRoot().parentFile, "db/app_database.db")
         if (!dbFile.isFile) return emptyList()
+        val stamp = "${dbFile.length()}:${dbFile.lastModified()}"
+        if (metadataStamp == stamp) return metadataCache
         return runCatching {
             val db = SQLiteDatabase.openDatabase(
                 dbFile.absolutePath,
@@ -321,6 +331,9 @@ object SnaptubeImporter {
             } finally {
                 db.close()
             }
+        }.onSuccess { loaded ->
+            metadataStamp = stamp
+            metadataCache = loaded
         }.getOrDefault(emptyList())
     }
 

@@ -284,14 +284,17 @@ fun BlazeRoot() {
     var snaptubeVisible by remember { mutableStateOf(SnaptubeImporter.isDirectLibraryEnabled(context)) }
     val compressionState by MediaCompression.state.collectAsState()
     val decompressionState by DecompressionQueue.state.collectAsState()
-    val compressedSelectedPaths = remember(downloaded, selectedFolders) {
+    var compressedSelectedPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(downloaded, selectedFolders, decompressionState.completed) {
         if (selectedFolders.isEmpty()) {
-            emptyList()
+            compressedSelectedPaths = emptyList()
         } else {
-            downloaded.filter {
-                it.folder.absolutePath in selectedFolders &&
-                    CompressionMetadata.isBlazeCompressed(it)
-            }.map { it.mainFile.absolutePath }
+            compressedSelectedPaths = withContext(Dispatchers.IO) {
+                downloaded.filter {
+                    it.folder.absolutePath in selectedFolders &&
+                        CompressionMetadata.isBlazeCompressed(it)
+                }.map { it.mainFile.absolutePath }
+            }
         }
     }
 
@@ -340,6 +343,15 @@ fun BlazeRoot() {
         if (criticalReady && hasStorage && MediaCompression.hasPending(context)) {
             CompressionScheduler.enqueue(context)
         }
+        if (criticalReady && hasStorage) {
+            DecompressionQueue.resume(context)
+        }
+    }
+
+    LaunchedEffect(decompressionState.active) {
+        if (!decompressionState.active && decompressionState.processed > 0) {
+            refresh()
+        }
     }
 
     if (!criticalReady) {
@@ -367,32 +379,14 @@ fun BlazeRoot() {
     }
 
     LaunchedEffect(Unit) {
-        delay(1200)
+        refresh()
+    }
+
+    LaunchedEffect(Unit) {
+        delay(1500)
         withContext(Dispatchers.IO) {
             SnaptubeImporter.prepareDirectMode(context)
             ThumbnailStore.migrateLegacy(Storage.root())
-            val records = Downloads.listAll()
-            val items = DownloadsScanner.scan(context)
-            val thumbnails = records.mapNotNull { record ->
-                val folder = record.folderPath ?: return@mapNotNull null
-                val url = record.thumbnail ?: return@mapNotNull null
-                folder to url
-            }.toMap()
-            items.forEach { item ->
-                if (item.thumbnailFile == null) {
-                    val url = item.thumbnailUrl ?: thumbnails[item.folder.absolutePath]
-                    ThumbnailStore.ensure(
-                        item.folder,
-                        url,
-                        item.sourceUrl,
-                        item.mainFile,
-                        item.progress?.positionMs
-                    )
-                }
-            }
-            items.filter { it.mediaType == MediaType.AUDIO }.forEach { item ->
-                runCatching { AudioWaveform.get(item.mainFile) }
-            }
         }
         refresh()
     }
@@ -642,27 +636,29 @@ fun BlazeRoot() {
                 showMoveDialog = true
             },
             decompressCount = compressedSelectedPaths.size,
-            decompressEnabled = !compressionState.active && !decompressionState.active,
+            decompressEnabled = selectedFolders.isNotEmpty(),
             onDecompressSelection = {
-                val targets = downloaded.filter {
-                    it.folder.absolutePath in selectedFolders &&
-                        CompressionMetadata.isBlazeCompressed(it)
-                }
-                if (targets.isNotEmpty()) {
-                    val added = DecompressionQueue.enqueue(
-                        context,
-                        targets.map { it.mainFile.absolutePath }
-                    )
-                    Toast.makeText(
-                        context,
-                        when {
-                            added == 1 -> t(context, "Making 1 video compatible in the background")
-                            added > 0 -> tf(context, "Making %d videos compatible in the background", added)
-                            else -> t(context, "Videos are already queued")
-                        },
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    clearSelection()
+                val folders = selectedFolders
+                val items = downloaded
+                scope.launch {
+                    val added = withContext(Dispatchers.IO) {
+                        val targets = items.filter {
+                            it.folder.absolutePath in folders &&
+                                CompressionMetadata.isBlazeCompressed(it)
+                        }
+                        if (targets.isEmpty()) -1 else DecompressionQueue.enqueue(
+                            context,
+                            targets.map { it.mainFile.absolutePath }
+                        )
+                    }
+                    val message = when {
+                        added == -1 -> t(context, "Only compressed videos can be decompressed")
+                        added == 1 -> t(context, "Making 1 video compatible in the background")
+                        added > 0 -> tf(context, "Making %d videos compatible in the background", added)
+                        else -> t(context, "Videos are already queued")
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    if (added != -1) clearSelection()
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -1902,7 +1898,7 @@ internal fun MediaArt(item: DownloadedMedia, wide: Boolean = false) {
         val ensured = withContext(Dispatchers.IO) {
             ThumbnailStore.ensure(
                 item.folder,
-                null,
+                item.thumbnailUrl,
                 item.sourceUrl,
                 item.mainFile,
                 item.progress?.positionMs
@@ -2190,7 +2186,7 @@ private fun BottomPill(
     val selecting = selectionCount > 0
     val density = LocalDensity.current
     var navWidth by remember { mutableStateOf<Dp?>(null) }
-    val decompressActive = decompressEnabled && decompressCount > 0
+    val decompressActive = decompressEnabled
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()

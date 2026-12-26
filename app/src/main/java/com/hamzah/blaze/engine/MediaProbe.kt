@@ -47,7 +47,8 @@ object MediaProbeParser {
                 val vcodec = format.optString("vcodec", "none")
                 val acodec = format.optString("acodec", "none")
                 val height = format.optInt("height", 0)
-                if (vcodec != "none" && height > 0) heights.add(height)
+                val width = format.optInt("width", 0)
+                if (vcodec != "none" && height > 0) heights.add(VideoQuality.levelFor(width, height))
                 if (vcodec == "none" && acodec != "none") {
                     val abr = format.optInt("abr", 0)
                     val tbr = format.optInt("tbr", 0)
@@ -58,7 +59,8 @@ object MediaProbeParser {
         }
         if (heights.isEmpty()) {
             val height = root.optInt("height", 0)
-            if (height > 0) heights.add(height)
+            val width = root.optInt("width", 0)
+            if (height > 0) heights.add(VideoQuality.levelFor(width, height))
         }
 
         val manual = keysOf(root.optJSONObject("subtitles"))

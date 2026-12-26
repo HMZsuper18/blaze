@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -42,12 +43,21 @@ object YtDlpEngine {
     private const val LAST_UPDATE_OK = "last_update_ok"
     private const val UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L
     private const val UPDATE_RETRY_MS = 6L * 60L * 60L * 1000L
-    private const val PROBE_TIMEOUT_MS = 90_000L
+    private const val PROBE_TIMEOUT_MS = 60_000L
+    private const val NEW_PIPE_TIMEOUT_MS = 25_000L
 
     private val lock = Mutex()
     private val activeOperations = AtomicInteger(0)
     private val updateRunning = MutableStateFlow(false)
-    private val probeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private data class CachedProbe(val infoJson: String, val at: Long, val probe: MediaProbe)
+    private val probeCache = java.util.concurrent.ConcurrentHashMap<String, CachedProbe>()
+    private val probeScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+    )
+    private val inFlightProbes =
+        java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<MediaProbe>>()
+    @Volatile
+    private var bundledChecked = false
     private const val PROBE_CACHE_MS = 10L * 60L * 1000L
 
     @Volatile
@@ -81,8 +91,10 @@ object YtDlpEngine {
         try {
             val assetHash = context.assets.open(ASSET_YTDLP).use { sha256(it) }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!force && bundledChecked && version != null) return
             val assetVersion = context.assets.open(ASSET_VERSION).bufferedReader().use { it.readText().trim() }
             if (!force && prefs.getString(BUNDLED_HASH, null) == assetHash) {
+                bundledChecked = true
                 version = currentVersion(context) ?: assetVersion
                 return
             }
@@ -98,6 +110,7 @@ object YtDlpEngine {
                 target.outputStream().use { output -> input.copyTo(output) }
             }
             prefs.edit().putString(BUNDLED_HASH, assetHash).apply()
+            bundledChecked = true
         } catch (error: Throwable) {
             Log.e(TAG, "Could not install bundled engine", error)
             version = currentVersion(context)
@@ -162,13 +175,28 @@ object YtDlpEngine {
         context: Context,
         url: String,
         platform: Platform? = null
-    ): MediaProbe = withContext(Dispatchers.IO) {
-        startOperation()
-        try {
-            probeInternal(context, url, platform)
-        } finally {
-            activeOperations.decrementAndGet()
+    ): MediaProbe {
+        val cached = probeCache[url]
+        if (cached != null && System.currentTimeMillis() - cached.at <= PROBE_CACHE_MS) {
+            return cached.probe
         }
+        inFlightProbes[url]?.let { return it.await() }
+        val appContext = context.applicationContext
+        val created = probeScope.async {
+            activeOperations.incrementAndGet()
+            try {
+                probeInternal(appContext, url, platform)
+            } finally {
+                activeOperations.decrementAndGet()
+            }
+        }
+        val existing = inFlightProbes.putIfAbsent(url, created)
+        if (existing != null) {
+            created.cancel()
+            return existing.await()
+        }
+        created.invokeOnCompletion { inFlightProbes.remove(url, created) }
+        return created.await()
     }
 
     private suspend fun probeInternal(
@@ -176,11 +204,18 @@ object YtDlpEngine {
         url: String,
         platform: Platform?
     ): MediaProbe {
+        if (platform != Platform.INSTAGRAM) {
+            probeScope.launch { runCatching { ensureReady(context) } }
+        }
         if (platform == Platform.YOUTUBE) {
-            NewPipeEngine.probe(url)?.let { native ->
-                probeCache[url] = native.infoJson to System.currentTimeMillis()
+            val native = kotlinx.coroutines.withTimeoutOrNull(NEW_PIPE_TIMEOUT_MS) {
+                NewPipeEngine.probe(url)
+            }
+            if (native != null) {
+                probeCache[url] = CachedProbe(native.infoJson, System.currentTimeMillis(), native.probe)
                 return native.probe
             }
+            Log.w(TAG, "NewPipe probe unavailable; falling back to yt-dlp")
         }
         if (platform == Platform.INSTAGRAM) {
             InstagramMedia.probe(url)?.let { post ->
@@ -207,9 +242,10 @@ object YtDlpEngine {
             addOption("--no-playlist")
             addOption("--ignore-config")
             addOption("--no-warnings")
-            addOption("--socket-timeout", "25")
+            addOption("--socket-timeout", "15")
             addOption("--no-check-formats")
         }
+        startOperation()
         val processId = "probe-${System.nanoTime()}"
         val watchdog = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             kotlinx.coroutines.delay(PROBE_TIMEOUT_MS)
@@ -219,7 +255,7 @@ object YtDlpEngine {
         return try {
             val response = YoutubeDL.getInstance().execute(request, processId, null)
             val probe = MediaProbeParser.parse(response.out)
-            probeCache[url] = response.out to System.currentTimeMillis()
+            probeCache[url] = CachedProbe(response.out, System.currentTimeMillis(), probe)
             Log.d(TAG, "Probe done: ${probe.videoHeights.size} qualities, ${probe.captionLanguages} captions")
             probe
         } catch (error: Throwable) {
@@ -408,7 +444,15 @@ object YtDlpEngine {
                 null
             }
 
-            val finalMain = File(folder, if (record.mediaType == MediaType.VIDEO) "video.mp4" else "audio.m4a")
+            val mainExtension = if (record.mediaType == MediaType.VIDEO) {
+                mainFile.extension.lowercase().ifBlank { "mp4" }
+            } else {
+                "m4a"
+            }
+            val finalMain = File(
+                folder,
+                if (record.mediaType == MediaType.VIDEO) "video.$mainExtension" else "audio.m4a"
+            )
             moveIntoPlace(mainFile, finalMain)
             val finalCaptions = if (captionsFile != null) {
                 val target = File(folder, "captions.srt")
@@ -507,18 +551,17 @@ object YtDlpEngine {
         }
 
         Log.d(TAG, "Video request finished")
+        val videoExtensions = setOf("mp4", "mkv", "webm", "mov")
         val file = temp.listFiles()
             ?.filter {
                 it.isFile &&
                     it.name.startsWith("video.") &&
-                    it.extension.equals("mp4", ignoreCase = true) &&
+                    !it.name.contains("info.json") &&
+                    it.extension.lowercase() in videoExtensions &&
                     !it.name.endsWith(".part")
             }
             ?.maxByOrNull { it.length() }
             ?: throw IllegalStateException("Download finished but no video file was produced")
-        if (!file.name.endsWith(".mp4")) {
-            throw IllegalStateException("Could not produce an MP4 file (got ${file.extension})")
-        }
         return file
     }
 
@@ -577,7 +620,7 @@ object YtDlpEngine {
         val formats = runCatching { JSONObject(text).optJSONArray("formats") }
             .getOrNull()
             ?: return null
-        val cap = (quality ?: 720).coerceIn(144, 1080)
+        val cap = (quality ?: 720).coerceIn(144, 2160)
         var video: JSONObject? = null
         var videoScore = -1L
         var audio: JSONObject? = null
@@ -590,7 +633,8 @@ object YtDlpEngine {
             val acodec = format.optString("acodec", "none")
             if (vcodec != "none" && vcodec.isNotBlank()) {
                 val height = format.optInt("height", 0)
-                if (height in 1..cap) {
+                val width = format.optInt("width", 0)
+                if (VideoQuality.matchesCap(width, height, cap)) {
                     val score = height.toLong() * 10_000_000L +
                         (if (vcodec.startsWith("avc1")) 1_000_000L else 0L) +
                         format.optLong("tbr", 0L) * 1_000L
@@ -616,8 +660,8 @@ object YtDlpEngine {
 
     private fun cachedProbeFile(url: String, temp: File): File? {
         val cached = probeCache[url]
-            ?.takeIf { System.currentTimeMillis() - it.second <= PROBE_CACHE_MS }
-            ?.first
+            ?.takeIf { System.currentTimeMillis() - it.at <= PROBE_CACHE_MS }
+            ?.infoJson
             ?: return null
         val file = File(temp, "probe.info.json")
         return runCatching {
@@ -723,16 +767,7 @@ object YtDlpEngine {
         return target
     }
 
-    private fun videoFormat(height: Int?): String {
-        val cap = (height ?: 1080).coerceIn(144, 1080)
-        return listOf(
-            "bv*[height<=$cap][vcodec^=avc1]+ba[acodec^=mp4a]",
-            "bv*[height<=$cap][ext=mp4]+ba[ext=m4a]",
-            "b[height<=$cap][ext=mp4]",
-            "bv*[height<=$cap]+ba",
-            "b[height<=$cap]"
-        ).joinToString("/")
-    }
+    private fun videoFormat(height: Int?): String = VideoQuality.formatSelector(height)
 
     private fun moveIntoPlace(source: File, target: File) {
         target.parentFile?.mkdirs()
