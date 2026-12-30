@@ -7,6 +7,7 @@ import com.hamzah.blaze.data.Downloads
 import com.hamzah.blaze.download.DownloadScheduler
 import com.hamzah.blaze.download.Notifications
 import com.hamzah.blaze.engine.YtDlpEngine
+import com.hamzah.blaze.engine.YouTubeEngine
 import com.hamzah.blaze.i18n.BlazeLanguage
 import com.hamzah.blaze.transfer.TransferManager
 import com.hamzah.blaze.util.ThumbnailStore
@@ -34,6 +35,9 @@ class BlazeApp : Application() {
         }
         if (com.hamzah.blaze.compress.DecompressionQueue.pendingPaths(this).isNotEmpty()) {
             com.hamzah.blaze.compress.DecompressionQueue.resume(this)
+        }
+        appScope.launch {
+            runCatching { YouTubeEngine.warmUp() }
         }
         appScope.launch {
             delay(1_500)

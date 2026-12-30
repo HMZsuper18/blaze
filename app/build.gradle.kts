@@ -23,8 +23,8 @@ android {
         applicationId = "com.hamzah.blaze"
         minSdk = 24
         targetSdk = 36
-        versionCode = 24
-        versionName = "1.5.7"
+        versionCode = 25
+        versionName = "1.5.8"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -130,6 +130,7 @@ dependencies {
 
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")

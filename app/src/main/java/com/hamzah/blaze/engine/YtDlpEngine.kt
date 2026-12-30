@@ -44,7 +44,7 @@ object YtDlpEngine {
     private const val UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L
     private const val UPDATE_RETRY_MS = 6L * 60L * 60L * 1000L
     private const val PROBE_TIMEOUT_MS = 60_000L
-    private const val NEW_PIPE_TIMEOUT_MS = 25_000L
+    private const val NATIVE_PROBE_TIMEOUT_MS = 3_200L
 
     private val lock = Mutex()
     private val activeOperations = AtomicInteger(0)
@@ -204,20 +204,33 @@ object YtDlpEngine {
         url: String,
         platform: Platform?
     ): MediaProbe {
-        if (platform != Platform.INSTAGRAM) {
+        val resolvedPlatform = platform ?: if (YouTubeEngine.isYouTubeUrl(url)) {
+            Platform.YOUTUBE
+        } else {
+            null
+        }
+        if (resolvedPlatform != Platform.INSTAGRAM && resolvedPlatform != Platform.YOUTUBE) {
             probeScope.launch { runCatching { ensureReady(context) } }
         }
-        if (platform == Platform.YOUTUBE) {
-            val native = kotlinx.coroutines.withTimeoutOrNull(NEW_PIPE_TIMEOUT_MS) {
-                NewPipeEngine.probe(url)
+        if (resolvedPlatform == Platform.YOUTUBE) {
+            try {
+                val native = kotlinx.coroutines.withTimeoutOrNull(NATIVE_PROBE_TIMEOUT_MS) {
+                    YouTubeEngine.probe(url)
+                }
+                if (native != null) {
+                    probeCache[url] = CachedProbe(native.infoJson, System.currentTimeMillis(), native.probe)
+                    return native.probe
+                }
+                Log.w(TAG, "Fast YouTube probe returned nothing; falling back to yt-dlp")
+            } catch (canceled: kotlinx.coroutines.CancellationException) {
+                throw canceled
+            } catch (unavailable: YouTubeUnavailableException) {
+                throw unavailable
+            } catch (error: Throwable) {
+                Log.w(TAG, "Fast YouTube probe unavailable; falling back to yt-dlp: ${error.message}")
             }
-            if (native != null) {
-                probeCache[url] = CachedProbe(native.infoJson, System.currentTimeMillis(), native.probe)
-                return native.probe
-            }
-            Log.w(TAG, "NewPipe probe unavailable; falling back to yt-dlp")
         }
-        if (platform == Platform.INSTAGRAM) {
+        if (resolvedPlatform == Platform.INSTAGRAM) {
             InstagramMedia.probe(url)?.let { post ->
                 return MediaProbe(
                     title = post.title,
@@ -244,6 +257,9 @@ object YtDlpEngine {
             addOption("--no-warnings")
             addOption("--socket-timeout", "15")
             addOption("--no-check-formats")
+            if (resolvedPlatform == Platform.YOUTUBE) {
+                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+            }
         }
         startOperation()
         val processId = "probe-${System.nanoTime()}"
@@ -262,7 +278,7 @@ object YtDlpEngine {
             if (error is YoutubeDL.CanceledException) {
                 throw IllegalStateException("Reading the video timed out. Try again.", error)
             }
-            if (platform == Platform.INSTAGRAM) {
+            if (resolvedPlatform == Platform.INSTAGRAM) {
                 InstagramMedia.probeOembed(url)?.let { post ->
                     return MediaProbe(
                         title = post.title,
@@ -517,6 +533,9 @@ object YtDlpEngine {
             addOption("--concurrent-fragments", "8")
             addOption("--merge-output-format", "mp4")
             addOption("--no-check-formats")
+            if (record.platform == Platform.YOUTUBE) {
+                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+            }
             if (
                 record.captionsWanted &&
                 record.platform == Platform.YOUTUBE &&
@@ -580,6 +599,9 @@ object YtDlpEngine {
             addOption("--newline")
             addOption("--no-warnings")
             addOption("--retries", "3")
+            if (record.platform == Platform.YOUTUBE) {
+                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+            }
             addOption("-f", "ba/b")
             addOption("-x")
             addOption("--audio-format", "m4a")
@@ -627,7 +649,7 @@ object YtDlpEngine {
         var audioScore = -1L
         for (index in 0 until formats.length()) {
             val format = formats.optJSONObject(index) ?: continue
-            val size = format.optLong("filesize", 0L)
+            val size = formatSize(format)
             if (size <= 0L) continue
             val vcodec = format.optString("vcodec", "none")
             val acodec = format.optString("acodec", "none")
@@ -652,10 +674,16 @@ object YtDlpEngine {
                 }
             }
         }
-        val videoSize = video?.optLong("filesize", 0L) ?: 0L
-        val audioSize = audio?.optLong("filesize", 0L) ?: 0L
+        val videoSize = video?.let(::formatSize) ?: 0L
+        val audioSize = audio?.let(::formatSize) ?: 0L
         val total = videoSize + audioSize
         return total.takeIf { it > 0L }
+    }
+
+    private fun formatSize(format: JSONObject): Long {
+        val exact = format.optLong("filesize", 0L)
+        if (exact > 0L) return exact
+        return format.optDouble("filesize_approx", 0.0).toLong().coerceAtLeast(0L)
     }
 
     private fun cachedProbeFile(url: String, temp: File): File? {
@@ -722,6 +750,9 @@ object YtDlpEngine {
             addOption("--extractor-retries", "3")
             addOption("--sleep-subtitles", "1")
             addOption("--no-check-formats")
+            if (record.platform == Platform.YOUTUBE) {
+                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+            }
             if (record.captionAuto) addOption("--write-auto-subs") else addOption("--write-subs")
             addOption("-o", File(temp, "captions.%(ext)s").absolutePath)
         }
@@ -793,12 +824,20 @@ object YtDlpEngine {
             .lastOrNull { it.startsWith("ERROR:", ignoreCase = true) }
             ?: message.lineSequence().lastOrNull { it.isNotBlank() }
             ?: error.javaClass.simpleName
-        return errorLine
+        val cleaned = errorLine
             .replace(Regex("""/storage/emulated/\d+/blaze[^\s'\"]*"""), "the Blaze folder")
             .removePrefix("ERROR:")
             .removePrefix("ERROR")
             .trim()
             .take(700)
             .ifBlank { "Download failed" }
+        if (
+            cleaned.contains("Sign in to confirm you're not a bot", ignoreCase = true) ||
+            cleaned.contains("--cookies-from-browser", ignoreCase = true) ||
+            cleaned.contains("for the authentication", ignoreCase = true)
+        ) {
+            return "YouTube refused the request. Try again in a moment."
+        }
+        return cleaned
     }
 }
