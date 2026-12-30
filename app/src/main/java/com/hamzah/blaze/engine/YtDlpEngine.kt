@@ -258,7 +258,7 @@ object YtDlpEngine {
             addOption("--socket-timeout", "15")
             addOption("--no-check-formats")
             if (resolvedPlatform == Platform.YOUTUBE) {
-                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+                addOption("--extractor-args", "youtube:player_client=visionos")
             }
         }
         startOperation()
@@ -335,7 +335,13 @@ object YtDlpEngine {
         val processId = "blaze-${record.id}"
         var warning = record.warning?.takeIf { it.isNotBlank() }
 
-        var cachedInfo = cachedProbeFile(record.url, temp)
+        // YouTube extraction is redone by yt-dlp right before downloading so we
+        // get its own download-safe links (the fast probe is only for the UI).
+        var cachedInfo = if (record.platform == Platform.YOUTUBE) {
+            null
+        } else {
+            cachedProbeFile(record.url, temp)
+        }
 
         if (record.mediaType == MediaType.IMAGE) {
             return try {
@@ -534,7 +540,7 @@ object YtDlpEngine {
             addOption("--merge-output-format", "mp4")
             addOption("--no-check-formats")
             if (record.platform == Platform.YOUTUBE) {
-                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+                addOption("--extractor-args", "youtube:player_client=visionos")
             }
             if (
                 record.captionsWanted &&
@@ -553,7 +559,7 @@ object YtDlpEngine {
                 addOption("--downloader", "libaria2c.so")
                 addOption(
                     "--downloader-args",
-                    "libaria2c.so:-x16 -s16 -k1M --file-allocation=none --console-log-level=warn --summary-interval=1"
+                    "libaria2c.so:-x16 -s16 -k1M --file-allocation=none --console-log-level=warn --summary-interval=1 --disable-ipv6=true"
                 )
             }
         }
@@ -600,7 +606,7 @@ object YtDlpEngine {
             addOption("--no-warnings")
             addOption("--retries", "3")
             if (record.platform == Platform.YOUTUBE) {
-                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+                addOption("--extractor-args", "youtube:player_client=visionos")
             }
             addOption("-f", "ba/b")
             addOption("-x")
@@ -611,7 +617,7 @@ object YtDlpEngine {
                 addOption("--downloader", "libaria2c.so")
                 addOption(
                     "--downloader-args",
-                    "libaria2c.so:-x16 -s16 -k1M --file-allocation=none --console-log-level=warn --summary-interval=1"
+                    "libaria2c.so:-x16 -s16 -k1M --file-allocation=none --console-log-level=warn --summary-interval=1 --disable-ipv6=true"
                 )
             }
         }
@@ -751,7 +757,7 @@ object YtDlpEngine {
             addOption("--sleep-subtitles", "1")
             addOption("--no-check-formats")
             if (record.platform == Platform.YOUTUBE) {
-                addOption("--extractor-args", "youtube:player_client=android_vr,visionos")
+                addOption("--extractor-args", "youtube:player_client=visionos")
             }
             if (record.captionAuto) addOption("--write-auto-subs") else addOption("--write-subs")
             addOption("-o", File(temp, "captions.%(ext)s").absolutePath)

@@ -41,19 +41,6 @@ object YouTubeEngine {
 
     private val clients = listOf(
         PlayerClient(
-            clientName = "ANDROID_VR",
-            clientId = 28,
-            clientVersion = "1.65.10",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 " +
-                "(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-            device = JSONObject()
-                .put("deviceMake", "Oculus")
-                .put("deviceModel", "Quest 3")
-                .put("androidSdkVersion", 32)
-                .put("osName", "Android")
-                .put("osVersion", "12L")
-        ),
-        PlayerClient(
             clientName = "VISIONOS",
             clientId = 101,
             clientVersion = "1.02",
@@ -64,6 +51,19 @@ object YouTubeEngine {
                 .put("deviceModel", "RealityDevice17,1")
                 .put("osName", "visionOS")
                 .put("osVersion", "26.5.23O471")
+        ),
+        PlayerClient(
+            clientName = "ANDROID_VR",
+            clientId = 28,
+            clientVersion = "1.60.19",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 " +
+                "(Linux; U; Android 12; en_US; Quest 3 Build/SQ3A.220605.009.A1) gzip",
+            device = JSONObject()
+                .put("deviceMake", "Oculus")
+                .put("deviceModel", "Quest 3")
+                .put("androidSdkVersion", 32)
+                .put("osName", "Android")
+                .put("osVersion", "12")
         )
     )
 
