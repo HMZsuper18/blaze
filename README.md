@@ -127,6 +127,14 @@ v1.5.2 or an older release, or over a debug build, requires uninstalling the
 old app first because the signing keys differ. After v1.5.3 is installed,
 in-app updates work normally.
 
+Because Blaze is installed outside Google Play, Android may show a Play
+Protect scan or warning before installing an update. This is normal for apps
+from outside the store. The in-app updater already checks that the file is
+signed with the same key as the installed app. If asked, tap **Scan app**; if
+the install option is hidden, open **More details** and choose **Install
+anyway**. There is no need to turn off Play Protect. If Android says the app is
+harmful, do not continue the installation.
+
 ## Build
 
 Use JDK 21. The project uses Android Gradle Plugin 9.x, Kotlin 2.4, and

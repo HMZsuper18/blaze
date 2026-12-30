@@ -14,6 +14,18 @@ class BlazeI18nTest {
         assertEquals("التحقق من التحديثات", BlazeStrings.arabic("Check for updates"))
         assertEquals("لا توجد كلمات متاحة", BlazeStrings.arabic("No lyrics available"))
         assertEquals("جاري التشغيل", BlazeStrings.arabic("Now playing"))
+        assertEquals(
+            "قد يظهر فحص من Google Play",
+            BlazeStrings.arabic("Google Play may scan the update")
+        )
+        assertEquals(
+            "Blaze بيتأكد إن التحديث موقّع بنفس مفتاح النسخة المثبتة عندك. لو ظهرت شاشة فحص اضغط على زر الفحص وكمّل. ولو خيار التثبيت مش ظاهر، افتح «مزيد من التفاصيل» واختار «التثبيت على أي حال». مش محتاج تقفل حماية Play Protect. ولو ظهرت رسالة إن التطبيق ضار، متكمّلش التثبيت.",
+            BlazeStrings.arabic(
+                "Blaze checks that the update is signed with the same key as your installed app. " +
+                    "If asked, tap Scan app; if the install option is hidden, open More details and " +
+                    "choose Install anyway. You do not need to turn off Play Protect."
+            )
+        )
     }
 
     @Test
